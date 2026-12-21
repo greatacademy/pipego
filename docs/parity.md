@@ -32,23 +32,23 @@ Status legend: `Done` (implemented + tested), `Partial` (core implemented, addit
 
 | Pipecat Subsystem | PipeGo Module | Status | Upstream Reference Tests | Ported PipeGo Tests |
 | :--- | :--- | :--- | :--- | :--- |
-| **Frames** (`frames/frames.py`) | `libs/frames` | Done | `test_frames_interruptible.py`, `test_frames_input_output.py` | `libs/frames/frame_test.go` |
-| **Pipeline & Processors** (`pipeline/`, `processors/`) | `libs/pipeline` | Done | `test_frame_processor.py`, `test_frame_queue.py`, `test_parallel_pipeline.py`, `test_run_test.py` | `libs/pipeline/pipeline_test.go` |
+| **Frames** (`frames/frames.py`) | `libs/frames` | Done | `test_frames_interruptible.py`, `test_frames_input_output.py` | `libs/frames/frame_test.go`, `libs/frames/parity_test.go` |
+| **Pipeline & Processors** (`pipeline/`, `processors/`) | `libs/pipeline` | Done | `test_frame_processor.py`, `test_frame_queue.py`, `test_parallel_pipeline.py`, `test_run_test.py` | `libs/pipeline/pipeline_test.go`, `libs/pipeline/parity_test.go` |
 | **Worker Bus (In-Process)** (`bus/local/`) | `libs/bus` | Done | `test_bus.py`, `test_bridge_processor.py` | `libs/bus/bus_test.go` |
 | **Workers, Registry & Jobs** (`workers/`, `registry/`) | `libs/worker` | Done | `test_base_worker.py`, `test_runner.py`, `test_worker_observer.py` | `libs/worker/worker_test.go` |
-| **Audio Utilities & VAD Controller** (`audio/`) | `libs/audio` | Done | `test_g711.py`, `test_dtmf_utils.py`, `test_audio_utils.py`, `test_vad_controller.py` | `libs/audio/audio_test.go` |
+| **Audio Utilities & VAD Controller** (`audio/`) | `libs/audio` | Done | `test_g711.py`, `test_dtmf_utils.py`, `test_audio_utils.py`, `test_vad_controller.py` | `libs/audio/audio_test.go`, `libs/audio/parity_test.go` |
 | **Rust WASM DSP & Silero VAD** (`audio/resamplers`, `audio/filters/rnnoise`, `audio/vad/silero.py`) | `libs/dsp` + `libs/dsp/go` | Done | `test_silero_vad.py`, `test_sinc_resampler.py`, `test_filters.py` | `libs/dsp/tests/dsp_test.rs`, `libs/dsp/go/dsp_test.go` |
 | **User Turn Strategies** (`turns/`) | `libs/turns` | Done | `test_user_turn_controller.py`, `test_user_turn_start_strategy.py`, `test_user_turn_stop_strategy.py` | `libs/turns/controller_test.go` |
-| **LLM Context, Tools & Aggregators** (`processors/aggregators/`, `adapters/llm/`) | `libs/llm` | Done | `test_context_aggregators_universal.py`, `test_aggregators.py`, `test_function_calling_adapters.py` | `libs/llm/llm_test.go` |
-| **RTVI Protocol** (`processors/frameworks/rtvi/`) | `libs/rtvi` | Done | `test_rtvi_processor.py`, `test_rtvi_observer_pushes.py`, `test_rtvi_observer_speaker.py`, `test_rtvi_observer_metrics.py` | `libs/rtvi/rtvi_test.go` |
+| **LLM Context, Tools & Aggregators** (`processors/aggregators/`, `adapters/llm/`) | `libs/llm` | Done | `test_context_aggregators_universal.py`, `test_aggregators.py`, `test_function_calling_adapters.py` | `libs/llm/llm_test.go`, `libs/llm/parity_test.go` |
+| **RTVI Protocol** (`processors/frameworks/rtvi/`) | `libs/rtvi` | Done | `test_rtvi_processor.py`, `test_rtvi_observer_pushes.py`, `test_rtvi_observer_speaker.py`, `test_rtvi_observer_metrics.py` | `libs/rtvi/rtvi_test.go`, `libs/rtvi/parity_test.go` |
 | **WebSocket & Telephony Serializers** (`transports/websocket/`, `serializers/`) | `libs/transports/websocket` | Done | `test_websocket_transport.py`, `test_twilio_serializer.py`, `test_telnyx_serializer.py`, `test_plivo_serializer.py` | `libs/transports/websocket/websocket_test.go` |
 | **WebRTC (Pion v4)** (`transports/smallwebrtc/`) | `libs/transports/webrtc` | Done | `test_smallwebrtc_transport.py`, `test_smallwebrtc_request_handler.py` | `libs/transports/webrtc/webrtc_test.go` |
-| **LiveKit Transport** (`transports/livekit/`) | `libs/transports/livekit` | Planned | `test_livekit_transport.py` | — |
-| **SIP Transport** (`transports/sip/`) | `libs/transports/sip` | Planned | `test_sip_transport.py`, `test_sip_connection.py` | — |
+| **LiveKit Transport** (`transports/livekit/`) | `libs/transports/livekit` | Done | `test_livekit_transport.py` | `libs/transports/livekit/livekit_test.go` |
+| **SIP Transport** (`transports/sip/`) | `libs/transports/sip` | Done | `test_sip_transport.py`, `test_sip_connection.py` | `libs/transports/sip/sip_test.go` |
 | **OpenAI Provider** (`services/openai/`) | `libs/providers/openai` | Done | `test_openai_llm.py`, `test_openai_realtime.py`, `test_openai_tts.py` | `libs/providers/openai/openai_test.go` |
 | **Anthropic Provider** (`services/anthropic/`) | `libs/providers/anthropic` | Done | `test_anthropic_llm_context_conversion.py`, `test_anthropic_stop_reason.py` | `libs/providers/anthropic/anthropic_test.go` |
-| **Google Gemini Provider** (`services/google/`) | `libs/providers/google` | Done | `test_google_llm.py` | `libs/providers/google/google_test.go` |
-| **Deepgram Provider** (`services/deepgram/`) | `libs/providers/deepgram` | Done | `test_deepgram_stt.py` | `libs/providers/deepgram/deepgram_test.go` |
+| **Google Gemini Provider** (`services/google/`) | `libs/providers/google` | Done | `test_google_llm.py`, `test_gemini_live.py` | `libs/providers/google/google_test.go` |
+| **Deepgram Provider** (`services/deepgram/`) | `libs/providers/deepgram` | Done | `test_deepgram_stt.py`, `test_deepgram_tts.py` | `libs/providers/deepgram/deepgram_test.go` |
 | **Cartesia & ElevenLabs Providers** (`services/cartesia/`, `services/elevenlabs/`) | `libs/providers/cartesia`, `libs/providers/elevenlabs` | Done | `test_cartesia_tts.py`, `test_elevenlabs_tts.py` | `libs/providers/cartesia/cartesia_test.go`, `libs/providers/elevenlabs/elevenlabs_test.go` |
 | **Streaming Text & Expression Parser** (`utils/text/`, `expressive/`) | `libs/text` + `libs/text/go` | Done | `test_simple_text_aggregator.py`, `test_english_sentence_aggregation.py`, `test_tagged_llm_text_parser.py` | `libs/text/tests/text_test.rs`, `libs/text/go/text_test.go` |
 | **SmartTurn v3 Analyzer** (`audio/turn/smart_turn/`) | `libs/smartturn` + `libs/smartturn/go` | Done | `test_base_smart_turn_buffer.py` | `libs/smartturn/tests/smartturn_test.rs`, `libs/smartturn/go/smartturn_test.go` |

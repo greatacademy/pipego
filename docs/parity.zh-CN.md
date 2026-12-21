@@ -32,23 +32,23 @@
 
 | Pipecat 子系统 | PipeGo 模块 | 状态 | 上游参考测试 | PipeGo 移植测试 |
 | :--- | :--- | :--- | :--- | :--- |
-| **帧体系**（`frames/frames.py`） | `libs/frames` | 已完成 | `test_frames_interruptible.py`、`test_frames_input_output.py` | `libs/frames/frame_test.go` |
-| **管道与处理器**（`pipeline/`、`processors/`） | `libs/pipeline` | 已完成 | `test_frame_processor.py`、`test_frame_queue.py`、`test_parallel_pipeline.py`、`test_run_test.py` | `libs/pipeline/pipeline_test.go` |
+| **帧体系**（`frames/frames.py`） | `libs/frames` | 已完成 | `test_frames_interruptible.py`、`test_frames_input_output.py` | `libs/frames/frame_test.go`、`libs/frames/parity_test.go` |
+| **管道与处理器**（`pipeline/`、`processors/`） | `libs/pipeline` | 已完成 | `test_frame_processor.py`、`test_frame_queue.py`、`test_parallel_pipeline.py`、`test_run_test.py` | `libs/pipeline/pipeline_test.go`、`libs/pipeline/parity_test.go` |
 | **进程内总线**（`bus/local/`） | `libs/bus` | 已完成 | `test_bus.py`、`test_bridge_processor.py` | `libs/bus/bus_test.go` |
 | **Worker、注册表与 Job RPC**（`workers/`、`registry/`） | `libs/worker` | 已完成 | `test_base_worker.py`、`test_runner.py`、`test_worker_observer.py` | `libs/worker/worker_test.go` |
-| **音频工具与 VAD 控制器**（`audio/`） | `libs/audio` | 已完成 | `test_g711.py`、`test_dtmf_utils.py`、`test_audio_utils.py`、`test_vad_controller.py` | `libs/audio/audio_test.go` |
+| **音频工具与 VAD 控制器**（`audio/`） | `libs/audio` | 已完成 | `test_g711.py`、`test_dtmf_utils.py`、`test_audio_utils.py`、`test_vad_controller.py` | `libs/audio/audio_test.go`、`libs/audio/parity_test.go` |
 | **Rust WASM DSP 与 Silero VAD**（`audio/resamplers`、`rnnoise`、`silero.py`） | `libs/dsp` + `libs/dsp/go` | 已完成 | `test_silero_vad.py`、`test_sinc_resampler.py`、`test_filters.py` | `libs/dsp/tests/dsp_test.rs`、`libs/dsp/go/dsp_test.go` |
 | **用户轮次策略**（`turns/`） | `libs/turns` | 已完成 | `test_user_turn_controller.py`、`test_user_turn_start_strategy.py`、`test_user_turn_stop_strategy.py` | `libs/turns/controller_test.go` |
-| **LLM 上下文、工具与聚合器**（`processors/aggregators/`） | `libs/llm` | 已完成 | `test_context_aggregators_universal.py`、`test_aggregators.py`、`test_function_calling_adapters.py` | `libs/llm/llm_test.go` |
-| **RTVI 协议**（`processors/frameworks/rtvi/`） | `libs/rtvi` | 已完成 | `test_rtvi_processor.py`、`test_rtvi_observer_pushes.py`、`test_rtvi_observer_speaker.py`、`test_rtvi_observer_metrics.py` | `libs/rtvi/rtvi_test.go` |
+| **LLM 上下文、工具与聚合器**（`processors/aggregators/`） | `libs/llm` | 已完成 | `test_context_aggregators_universal.py`、`test_aggregators.py`、`test_function_calling_adapters.py` | `libs/llm/llm_test.go`、`libs/llm/parity_test.go` |
+| **RTVI 协议**（`processors/frameworks/rtvi/`） | `libs/rtvi` | 已完成 | `test_rtvi_processor.py`、`test_rtvi_observer_pushes.py`、`test_rtvi_observer_speaker.py`、`test_rtvi_observer_metrics.py` | `libs/rtvi/rtvi_test.go`、`libs/rtvi/parity_test.go` |
 | **WebSocket 与电话序列化器**（`transports/websocket/`、`serializers/`） | `libs/transports/websocket` | 已完成 | `test_websocket_transport.py`、`test_twilio_serializer.py`、`test_telnyx_serializer.py`、`test_plivo_serializer.py` | `libs/transports/websocket/websocket_test.go` |
 | **WebRTC（Pion v4）**（`transports/smallwebrtc/`） | `libs/transports/webrtc` | 已完成 | `test_smallwebrtc_transport.py`、`test_smallwebrtc_request_handler.py` | `libs/transports/webrtc/webrtc_test.go` |
-| **LiveKit 传输层**（`transports/livekit/`） | `libs/transports/livekit` | 计划中 | `test_livekit_transport.py` | — |
-| **SIP 传输层**（`transports/sip/`） | `libs/transports/sip` | 计划中 | `test_sip_transport.py`、`test_sip_connection.py` | — |
+| **LiveKit 传输层**（`transports/livekit/`） | `libs/transports/livekit` | 已完成 | `test_livekit_transport.py` | `libs/transports/livekit/livekit_test.go` |
+| **SIP 传输层**（`transports/sip/`） | `libs/transports/sip` | 已完成 | `test_sip_transport.py`、`test_sip_connection.py` | `libs/transports/sip/sip_test.go` |
 | **OpenAI 服务商**（`services/openai/`） | `libs/providers/openai` | 已完成 | `test_openai_llm.py`、`test_openai_realtime.py`、`test_openai_tts.py` | `libs/providers/openai/openai_test.go` |
 | **Anthropic 服务商**（`services/anthropic/`） | `libs/providers/anthropic` | 已完成 | `test_anthropic_llm_context_conversion.py`、`test_anthropic_stop_reason.py` | `libs/providers/anthropic/anthropic_test.go` |
-| **Google Gemini 服务商**（`services/google/`） | `libs/providers/google` | 已完成 | `test_google_llm.py` | `libs/providers/google/google_test.go` |
-| **Deepgram 服务商**（`services/deepgram/`） | `libs/providers/deepgram` | 已完成 | `test_deepgram_stt.py` | `libs/providers/deepgram/deepgram_test.go` |
+| **Google Gemini 服务商**（`services/google/`） | `libs/providers/google` | 已完成 | `test_google_llm.py`、`test_gemini_live.py` | `libs/providers/google/google_test.go` |
+| **Deepgram 服务商**（`services/deepgram/`） | `libs/providers/deepgram` | 已完成 | `test_deepgram_stt.py`、`test_deepgram_tts.py` | `libs/providers/deepgram/deepgram_test.go` |
 | **Cartesia / ElevenLabs 服务商** | `libs/providers/cartesia`、`libs/providers/elevenlabs` | 已完成 | `test_cartesia_tts.py`、`test_elevenlabs_tts.py` | `libs/providers/cartesia/cartesia_test.go`、`libs/providers/elevenlabs/elevenlabs_test.go` |
 | **流式文本与表达标签解析**（`utils/text/`、`expressive/`） | `libs/text` + `libs/text/go` | 已完成 | `test_simple_text_aggregator.py`、`test_english_sentence_aggregation.py`、`test_tagged_llm_text_parser.py` | `libs/text/tests/text_test.rs`、`libs/text/go/text_test.go` |
 | **SmartTurn v3 分析器**（`audio/turn/smart_turn/`） | `libs/smartturn` + `libs/smartturn/go` | 已完成 | `test_base_smart_turn_buffer.py` | `libs/smartturn/tests/smartturn_test.rs`、`libs/smartturn/go/smartturn_test.go` |
