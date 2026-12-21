@@ -89,6 +89,50 @@ func (c *Context) Messages() []Message {
 	return out
 }
 
+// ReplaceMessages atomically replaces the conversation history in Context.
+func (c *Context) ReplaceMessages(msgs []Message) {
+	c.mu.Lock()
+	c.messages = append([]Message(nil), msgs...)
+	c.mu.Unlock()
+}
+
+// Summarize compresses older messages into a single system summary message when
+// message count exceeds maxMessages, preserving any leading system prompt and
+// the most recent keepRecent messages.
+func (c *Context) Summarize(ctx context.Context, maxMessages, keepRecent int, fn func(context.Context, []Message) (string, error)) (bool, error) {
+	c.mu.RLock()
+	total := len(c.messages)
+	if total <= maxMessages || total <= keepRecent {
+		c.mu.RUnlock()
+		return false, nil
+	}
+	snapshot := make([]Message, total)
+	copy(snapshot, c.messages)
+	c.mu.RUnlock()
+
+	startIdx := 0
+	var leading []Message
+	if len(snapshot) > 0 && snapshot[0].Role == RoleSystem {
+		leading = append(leading, snapshot[0])
+		startIdx = 1
+	}
+	cutIdx := max(startIdx, len(snapshot)-keepRecent)
+	toSummarize := snapshot[startIdx:cutIdx]
+	if len(toSummarize) == 0 {
+		return false, nil
+	}
+	summary, err := fn(ctx, toSummarize)
+	if err != nil {
+		return false, err
+	}
+	next := make([]Message, 0, len(leading)+1+len(snapshot[cutIdx:]))
+	next = append(next, leading...)
+	next = append(next, Message{Role: RoleSystem, Content: "Summary of earlier conversation: " + summary})
+	next = append(next, snapshot[cutIdx:]...)
+	c.ReplaceMessages(next)
+	return true, nil
+}
+
 // RegisterTool registers a callable tool in the context.
 func (c *Context) RegisterTool(tool Tool) {
 	c.mu.Lock()

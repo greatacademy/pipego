@@ -10,10 +10,12 @@ use (
 	./libs/bus/valkey
 	./libs/dsp/go
 	./libs/eval
+	./libs/flows
 	./libs/frames
 	./libs/llm
 	./libs/otel
 	./libs/pipeline
+	./libs/proto
 	./libs/providers/anthropic
 	./libs/providers/cartesia
 	./libs/providers/deepgram

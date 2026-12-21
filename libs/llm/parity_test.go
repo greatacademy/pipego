@@ -70,3 +70,30 @@ func TestUserAggregatorToolResultRunLLMFlag(t *testing.T) {
 		}
 	})
 }
+
+// source: tests/test_context_summarization.py
+func TestContextSummarizationPreservesSystemAndRecentMessages(t *testing.T) {
+	lctx := llm.NewContext(
+		llm.Message{Role: llm.RoleSystem, Content: "You are PipeGo."},
+		llm.Message{Role: llm.RoleUser, Content: "m1"},
+		llm.Message{Role: llm.RoleAssistant, Content: "r1"},
+		llm.Message{Role: llm.RoleUser, Content: "m2"},
+		llm.Message{Role: llm.RoleAssistant, Content: "r2"},
+		llm.Message{Role: llm.RoleUser, Content: "latest"},
+	)
+
+	summarized, err := lctx.Summarize(t.Context(), 4, 2, func(_ context.Context, old []llm.Message) (string, error) {
+		if len(old) != 3 {
+			t.Fatalf("expected 3 older messages to summarize, got %d", len(old))
+		}
+		return "User asked m1 and m2.", nil
+	})
+	if err != nil || !summarized {
+		t.Fatalf("Summarize: summarized=%v err=%v", summarized, err)
+	}
+	msgs := lctx.Messages()
+	// Expected: [system prompt, summary, r2, latest]
+	if len(msgs) != 4 || msgs[0].Content != "You are PipeGo." || msgs[3].Content != "latest" {
+		t.Fatalf("unexpected summarized messages: %+v", msgs)
+	}
+}

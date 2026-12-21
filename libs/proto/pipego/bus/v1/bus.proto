@@ -1,0 +1,51 @@
+edition = "2023";
+
+package pipego.bus.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// MessagePriority distinguishes high-priority system messages from normal data messages.
+enum MessagePriority {
+  MESSAGE_PRIORITY_UNSPECIFIED = 0;
+  MESSAGE_PRIORITY_NORMAL = 1;
+  MESSAGE_PRIORITY_SYSTEM = 2;
+}
+
+// MessageKind classifies envelopes transported over a PipeGo WorkerBus.
+enum MessageKind {
+  MESSAGE_KIND_UNSPECIFIED = 0;
+  MESSAGE_KIND_FRAME = 1;
+  MESSAGE_KIND_WORKER_READY = 2;
+  MESSAGE_KIND_WORKER_STOPPED = 3;
+  MESSAGE_KIND_JOB_REQUEST = 4;
+  MESSAGE_KIND_JOB_UPDATE = 5;
+  MESSAGE_KIND_JOB_RESULT = 6;
+  MESSAGE_KIND_JOB_CANCEL = 7;
+}
+
+// BusEnvelope is the wire contract for distributed WorkerBus transports (NATS, Valkey).
+message BusEnvelope {
+  uint64 id = 1;
+  MessageKind kind = 2;
+  MessagePriority priority = 3;
+  string source = 4;
+  string target = 5;
+  string job_id = 6;
+  string job_name = 7;
+  google.protobuf.Timestamp timestamp = 8;
+  bytes payload = 9;
+  string error_message = 10;
+}
+
+// FrameWire serializes core pipeline frames across process boundaries.
+message FrameWire {
+  uint64 id = 1;
+  string type = 2;
+  bool interruptible = 3;
+  bool upstream = 4;
+  string text = 5;
+  bytes audio = 6;
+  int32 sample_rate = 7;
+  int32 num_channels = 8;
+  bytes metadata_json = 9;
+}

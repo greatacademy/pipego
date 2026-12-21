@@ -1,0 +1,39 @@
+edition = "2023";
+
+package pipego.control.v1;
+
+// HealthRequest checks liveness of a PipeGo runtime node.
+message HealthRequest {}
+
+// HealthResponse reports runtime liveness and active worker count.
+message HealthResponse {
+  string status = 1;
+  int32 active_workers = 2;
+}
+
+// ListWorkersRequest lists all workers registered on this node/cluster.
+message ListWorkersRequest {}
+
+// ListWorkersResponse returns the sorted names of ready workers.
+message ListWorkersResponse {
+  repeated string workers = 1;
+}
+
+// InjectMessageRequest injects a text or system command into a running worker session.
+message InjectMessageRequest {
+  string target_worker = 1;
+  string text = 2;
+  bool interrupt = 3;
+}
+
+// InjectMessageResponse acknowledges message injection.
+message InjectMessageResponse {
+  bool accepted = 1;
+}
+
+// ControlService exposes operational inspection and runtime control over Connect/gRPC.
+service ControlService {
+  rpc Health(HealthRequest) returns (HealthResponse);
+  rpc ListWorkers(ListWorkersRequest) returns (ListWorkersResponse);
+  rpc InjectMessage(InjectMessageRequest) returns (InjectMessageResponse);
+}
