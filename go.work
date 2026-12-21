@@ -4,6 +4,7 @@ use (
 	./libs/audio
 	./libs/bus
 	./libs/frames
+	./libs/llm
 	./libs/pipeline
 	./libs/turns
 	./libs/worker
