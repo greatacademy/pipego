@@ -1,0 +1,46 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pipego-voice-bot
+  labels:
+    app: pipego-voice-bot
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: pipego-voice-bot
+  template:
+    metadata:
+      labels:
+        app: pipego-voice-bot
+    spec:
+      # Allow active voice calls to drain gracefully on rollout / scale-down.
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: voice-bot
+          image: ghcr.io/greatacademy/pipego-voice-bot:latest
+          ports:
+            - name: http
+              containerPort: 7860
+          env:
+            - name: PIPEGO_NATS_URL
+              value: nats://nats.default.svc.cluster.local:4222
+          resources:
+            requests:
+              cpu: 250m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pipego-voice-bot
+spec:
+  selector:
+    app: pipego-voice-bot
+  ports:
+    - name: http
+      port: 80
+      targetPort: 7860
