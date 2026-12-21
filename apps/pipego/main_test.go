@@ -28,4 +28,15 @@ func TestCLIVersionAndEvalSmoke(t *testing.T) {
 	if !strings.Contains(out.String(), `"passed": true`) {
 		t.Fatalf("expected smoke eval to pass, got: %s", out.String())
 	}
+
+	out.Reset()
+	cmd = newRootCmd()
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"smartturn"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("smartturn failed: %v", err)
+	}
+	if !strings.Contains(out.String(), `"probability"`) {
+		t.Fatalf("expected smartturn JSON output, got: %s", out.String())
+	}
 }
