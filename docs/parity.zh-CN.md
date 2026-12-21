@@ -45,13 +45,14 @@
 | **WebRTC（Pion v4）**（`transports/smallwebrtc/`） | `libs/transports/webrtc` | 已完成 | `test_smallwebrtc_transport.py`、`test_smallwebrtc_request_handler.py` | `libs/transports/webrtc/webrtc_test.go` |
 | **LiveKit 传输层**（`transports/livekit/`） | `libs/transports/livekit` | 计划中 | `test_livekit_transport.py` | — |
 | **SIP 传输层**（`transports/sip/`） | `libs/transports/sip` | 计划中 | `test_sip_transport.py`、`test_sip_connection.py` | — |
-| **OpenAI 服务商**（`services/openai/`） | `libs/providers/openai` | 计划中 | `test_openai_llm.py`、`test_openai_realtime.py`、`test_openai_stt.py`、`test_openai_tts.py` | — |
-| **Anthropic 服务商**（`services/anthropic/`） | `libs/providers/anthropic` | 计划中 | `test_anthropic_llm_context_conversion.py`、`test_anthropic_stop_reason.py` | — |
-| **Google Gemini 服务商**（`services/google/`） | `libs/providers/google` | 计划中 | `test_google_llm.py`、`test_gemini_live.py` | — |
-| **Deepgram 服务商**（`services/deepgram/`） | `libs/providers/deepgram` | 计划中 | `test_deepgram_stt.py`、`test_deepgram_tts.py` | — |
-| **Cartesia / ElevenLabs 服务商** | `libs/providers/cartesia`、`libs/providers/elevenlabs` | 计划中 | `test_cartesia_tts.py`、`test_elevenlabs_tts.py` | — |
-| **流式文本与表达标签解析**（`utils/text/`、`expressive/`） | `libs/text` | 计划中 | `test_simple_text_aggregator.py`、`test_english_sentence_aggregation.py`、`test_tagged_llm_text_parser.py` | — |
-| **SmartTurn v3 分析器**（`audio/turn/smart_turn/`） | `libs/smartturn` | 计划中 | `test_base_smart_turn_buffer.py` | — |
-| **分布式总线（NATS / Valkey）**（`bus/network/`） | `libs/bus/nats`、`libs/bus/valkey` | 计划中 | `test_bus_network.py` | — |
-| **行为评测框架**（`evals/`） | `libs/eval` | 计划中 | `test_evals_scenario.py`、`test_evals_judge.py`、`test_evals_session.py` | — |
-| **CLI 与开发运行器**（`cli/`、`runner/`） | `apps/pipego` | 计划中 | `test_runner_run.py` | — |
+| **OpenAI 服务商**（`services/openai/`） | `libs/providers/openai` | 已完成 | `test_openai_llm.py`、`test_openai_realtime.py`、`test_openai_tts.py` | `libs/providers/openai/openai_test.go` |
+| **Anthropic 服务商**（`services/anthropic/`） | `libs/providers/anthropic` | 已完成 | `test_anthropic_llm_context_conversion.py`、`test_anthropic_stop_reason.py` | `libs/providers/anthropic/anthropic_test.go` |
+| **Google Gemini 服务商**（`services/google/`） | `libs/providers/google` | 已完成 | `test_google_llm.py` | `libs/providers/google/google_test.go` |
+| **Deepgram 服务商**（`services/deepgram/`） | `libs/providers/deepgram` | 已完成 | `test_deepgram_stt.py` | `libs/providers/deepgram/deepgram_test.go` |
+| **Cartesia / ElevenLabs 服务商** | `libs/providers/cartesia`、`libs/providers/elevenlabs` | 已完成 | `test_cartesia_tts.py`、`test_elevenlabs_tts.py` | `libs/providers/cartesia/cartesia_test.go`、`libs/providers/elevenlabs/elevenlabs_test.go` |
+| **流式文本与表达标签解析**（`utils/text/`、`expressive/`） | `libs/text` + `libs/text/go` | 已完成 | `test_simple_text_aggregator.py`、`test_english_sentence_aggregation.py`、`test_tagged_llm_text_parser.py` | `libs/text/tests/text_test.rs`、`libs/text/go/text_test.go` |
+| **SmartTurn v3 分析器**（`audio/turn/smart_turn/`） | `libs/smartturn` + `libs/smartturn/go` | 已完成 | `test_base_smart_turn_buffer.py` | `libs/smartturn/tests/smartturn_test.rs`、`libs/smartturn/go/smartturn_test.go` |
+| **分布式总线（NATS / Valkey）**（`bus/network/`） | `libs/bus/nats`、`libs/bus/valkey` | 已完成 | `test_bus_network.py` | `libs/bus/nats/nats_test.go`、`libs/bus/valkey/valkey_test.go` |
+| **OpenTelemetry 延迟观测**（`utils/tracing/`） | `libs/otel` | 已完成 | `test_ttfb_metrics.py`、`test_tracing_context.py` | `libs/otel/observer_test.go` |
+| **行为评测框架**（`evals/`） | `libs/eval` | 已完成 | `test_evals_scenario.py`、`test_evals_judge.py`、`test_evals_session.py` | `libs/eval/eval_test.go` |
+| **CLI、运行器与示例**（`cli/`、`runner/`、`examples/`） | `apps/pipego`、`examples/voice-bot`、`examples/multi-worker` | 已完成 | `test_runner_run.py` | `apps/pipego/main_test.go` |

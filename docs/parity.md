@@ -45,13 +45,14 @@ Status legend: `Done` (implemented + tested), `Partial` (core implemented, addit
 | **WebRTC (Pion v4)** (`transports/smallwebrtc/`) | `libs/transports/webrtc` | Done | `test_smallwebrtc_transport.py`, `test_smallwebrtc_request_handler.py` | `libs/transports/webrtc/webrtc_test.go` |
 | **LiveKit Transport** (`transports/livekit/`) | `libs/transports/livekit` | Planned | `test_livekit_transport.py` | — |
 | **SIP Transport** (`transports/sip/`) | `libs/transports/sip` | Planned | `test_sip_transport.py`, `test_sip_connection.py` | — |
-| **OpenAI Provider** (`services/openai/`) | `libs/providers/openai` | Planned | `test_openai_llm.py`, `test_openai_realtime.py`, `test_openai_stt.py`, `test_openai_tts.py` | — |
-| **Anthropic Provider** (`services/anthropic/`) | `libs/providers/anthropic` | Planned | `test_anthropic_llm_context_conversion.py`, `test_anthropic_stop_reason.py` | — |
-| **Google Gemini Provider** (`services/google/`) | `libs/providers/google` | Planned | `test_google_llm.py`, `test_gemini_live.py` | — |
-| **Deepgram Provider** (`services/deepgram/`) | `libs/providers/deepgram` | Planned | `test_deepgram_stt.py`, `test_deepgram_tts.py` | — |
-| **Cartesia & ElevenLabs Providers** (`services/cartesia/`, `services/elevenlabs/`) | `libs/providers/cartesia`, `libs/providers/elevenlabs` | Planned | `test_cartesia_tts.py`, `test_elevenlabs_tts.py` | — |
-| **Streaming Text & Expression Parser** (`utils/text/`, `expressive/`) | `libs/text` | Planned | `test_simple_text_aggregator.py`, `test_english_sentence_aggregation.py`, `test_tagged_llm_text_parser.py` | — |
-| **SmartTurn v3 Analyzer** (`audio/turn/smart_turn/`) | `libs/smartturn` | Planned | `test_base_smart_turn_buffer.py` | — |
-| **Distributed Bus (NATS / Valkey)** (`bus/network/`) | `libs/bus/nats`, `libs/bus/valkey` | Planned | `test_bus_network.py` | — |
-| **Behavioral Evals** (`evals/`) | `libs/eval` | Planned | `test_evals_scenario.py`, `test_evals_judge.py`, `test_evals_session.py` | — |
-| **CLI & Runner** (`cli/`, `runner/`) | `apps/pipego` | Planned | `test_runner_run.py` | — |
+| **OpenAI Provider** (`services/openai/`) | `libs/providers/openai` | Done | `test_openai_llm.py`, `test_openai_realtime.py`, `test_openai_tts.py` | `libs/providers/openai/openai_test.go` |
+| **Anthropic Provider** (`services/anthropic/`) | `libs/providers/anthropic` | Done | `test_anthropic_llm_context_conversion.py`, `test_anthropic_stop_reason.py` | `libs/providers/anthropic/anthropic_test.go` |
+| **Google Gemini Provider** (`services/google/`) | `libs/providers/google` | Done | `test_google_llm.py` | `libs/providers/google/google_test.go` |
+| **Deepgram Provider** (`services/deepgram/`) | `libs/providers/deepgram` | Done | `test_deepgram_stt.py` | `libs/providers/deepgram/deepgram_test.go` |
+| **Cartesia & ElevenLabs Providers** (`services/cartesia/`, `services/elevenlabs/`) | `libs/providers/cartesia`, `libs/providers/elevenlabs` | Done | `test_cartesia_tts.py`, `test_elevenlabs_tts.py` | `libs/providers/cartesia/cartesia_test.go`, `libs/providers/elevenlabs/elevenlabs_test.go` |
+| **Streaming Text & Expression Parser** (`utils/text/`, `expressive/`) | `libs/text` + `libs/text/go` | Done | `test_simple_text_aggregator.py`, `test_english_sentence_aggregation.py`, `test_tagged_llm_text_parser.py` | `libs/text/tests/text_test.rs`, `libs/text/go/text_test.go` |
+| **SmartTurn v3 Analyzer** (`audio/turn/smart_turn/`) | `libs/smartturn` + `libs/smartturn/go` | Done | `test_base_smart_turn_buffer.py` | `libs/smartturn/tests/smartturn_test.rs`, `libs/smartturn/go/smartturn_test.go` |
+| **Distributed Bus (NATS / Valkey)** (`bus/network/`) | `libs/bus/nats`, `libs/bus/valkey` | Done | `test_bus_network.py` | `libs/bus/nats/nats_test.go`, `libs/bus/valkey/valkey_test.go` |
+| **OpenTelemetry Latency Observer** (`utils/tracing/`) | `libs/otel` | Done | `test_ttfb_metrics.py`, `test_tracing_context.py` | `libs/otel/observer_test.go` |
+| **Behavioral Evals** (`evals/`) | `libs/eval` | Done | `test_evals_scenario.py`, `test_evals_judge.py`, `test_evals_session.py` | `libs/eval/eval_test.go` |
+| **CLI, Runner & Examples** (`cli/`, `runner/`, `examples/`) | `apps/pipego`, `examples/voice-bot`, `examples/multi-worker` | Done | `test_runner_run.py` | `apps/pipego/main_test.go` |
