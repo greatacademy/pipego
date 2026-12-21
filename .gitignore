@@ -11,6 +11,11 @@ dist/
 /apps/pipego/pipego
 /examples/voice-bot/voice-bot
 /examples/multi-worker/multi-worker
+/examples/flows-bot/flows-bot
+/examples/function-calling/function-calling
+/examples/telephony-twilio/telephony-twilio
+/examples/expressive-tts/expressive-tts
+/examples/vision-multimodal/vision-multimodal
 target/
 *.test
 *.out
