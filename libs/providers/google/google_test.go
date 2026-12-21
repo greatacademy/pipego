@@ -120,3 +120,49 @@ func TestGoogleGeminiLiveWebSocket(t *testing.T) {
 		t.Fatalf("timed out waiting for Gemini Live audio")
 	}
 }
+
+func TestGoogleGeminiToolCalling(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprintln(w, `data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"lookup_stock","args":{"symbol":"GOOG"}}}]}}]}`)
+	}))
+	defer srv.Close()
+
+	lctx := llm.NewContext(llm.Message{Role: llm.RoleUser, Content: "price?"})
+	lctx.RegisterTool(llm.Tool{
+		Schema: llm.ToolSchema{Name: "lookup_stock"},
+		Handler: func(_ context.Context, args map[string]any) (any, error) {
+			return map[string]any{"symbol": args["symbol"], "price": 195}, nil
+		},
+	})
+
+	svc := google.NewLLMService(google.Config{APIKey: "k", BaseURL: srv.URL})
+	gotResult := make(chan *frames.FunctionCallResultFrame, 1)
+	sink := pipeline.FuncProcessor("Sink", func(ctx context.Context, bp *pipeline.BaseProcessor, f frames.Frame, dir pipeline.Direction) error {
+		if rf, ok := f.(*frames.FunctionCallResultFrame); ok {
+			gotResult <- rf
+		}
+		return bp.PushFrame(ctx, f, dir)
+	})
+
+	p := pipeline.New(svc, sink)
+	if err := p.Start(t.Context()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() { _ = p.Stop(context.Background()) }()
+
+	_ = p.QueueFrame(t.Context(), llm.NewContextFrame(lctx), pipeline.Downstream)
+
+	select {
+	case rf := <-gotResult:
+		if rf.FunctionName != "lookup_stock" {
+			t.Fatalf("unexpected tool call result: %+v", rf)
+		}
+		m, ok := rf.Result.(map[string]any)
+		if !ok || m["symbol"] != "GOOG" {
+			t.Fatalf("unexpected result payload: %#v", rf.Result)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for Gemini tool call result")
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -65,5 +66,56 @@ func TestElevenLabsStreamingTTS(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatalf("timed out waiting for ElevenLabs TTS audio")
+	}
+}
+
+func TestElevenLabsReconnectOnInterruption(t *testing.T) {
+	var connCount atomic.Int32
+	reconnected := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := ws.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close(ws.StatusNormalClosure, "")
+		// Read BOS.
+		if _, _, err := conn.Read(r.Context()); err != nil {
+			return
+		}
+		if connCount.Add(1) >= 2 {
+			select {
+			case reconnected <- struct{}{}:
+			default:
+			}
+		}
+		for {
+			if _, _, err := conn.Read(r.Context()); err != nil {
+				return
+			}
+		}
+	}))
+	defer srv.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+	tts := elevenlabs.NewTTSService(elevenlabs.TTSConfig{
+		APIKey:            "el-key",
+		VoiceID:           "v1",
+		URL:               wsURL,
+		KeepaliveInterval: 50 * time.Millisecond,
+		ReconnectBackoff:  10 * time.Millisecond,
+	})
+
+	p := pipeline.New(tts)
+	if err := p.Start(t.Context()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() { _ = p.Stop(context.Background()) }()
+
+	_ = p.QueueFrame(t.Context(), frames.NewInterruptionFrame(), pipeline.Downstream)
+
+	select {
+	case <-reconnected:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for ElevenLabs reconnect after interruption (conns=%d)", connCount.Load())
 	}
 }

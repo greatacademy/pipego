@@ -64,3 +64,57 @@ func TestCartesiaStreamingTTS(t *testing.T) {
 		t.Fatalf("timed out waiting for Cartesia TTS audio")
 	}
 }
+
+// source: tests/test_websocket_tts_keepalive.py
+func TestCartesiaInterruptionCancelsContext(t *testing.T) {
+	cancelSeen := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := ws.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close(ws.StatusNormalClosure, "")
+		for {
+			_, data, err := conn.Read(r.Context())
+			if err != nil {
+				return
+			}
+			var msg map[string]any
+			if json.Unmarshal(data, &msg) == nil {
+				if c, ok := msg["cancel"].(bool); ok && c {
+					if id, ok := msg["context_id"].(string); ok {
+						cancelSeen <- id
+					}
+					return
+				}
+			}
+		}
+	}))
+	defer srv.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+	tts := cartesia.NewTTSService(cartesia.TTSConfig{
+		APIKey:            "c-key",
+		VoiceID:           "v1",
+		URL:               wsURL,
+		KeepaliveInterval: 20 * time.Millisecond,
+		ReconnectBackoff:  10 * time.Millisecond,
+	})
+
+	p := pipeline.New(tts)
+	if err := p.Start(t.Context()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() { _ = p.Stop(context.Background()) }()
+
+	_ = p.QueueFrame(t.Context(), frames.NewInterruptionFrame(), pipeline.Downstream)
+
+	select {
+	case id := <-cancelSeen:
+		if id == "" {
+			t.Fatalf("expected non-empty cancelled context_id")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for Cartesia cancel message")
+	}
+}

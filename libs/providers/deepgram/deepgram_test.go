@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -102,5 +103,81 @@ func TestDeepgramAuraTTS(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatalf("timed out waiting for Deepgram TTS audio")
+	}
+}
+
+// source: tests/test_websocket_stt_reconnect.py
+func TestDeepgramReconnectAndKeepalive(t *testing.T) {
+	var connCount atomic.Int32
+	keepaliveSeen := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := ws.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close(ws.StatusNormalClosure, "")
+		n := connCount.Add(1)
+		if n == 1 {
+			// Drop first connection immediately to force reconnect.
+			_ = conn.Close(ws.StatusInternalError, "drop")
+			return
+		}
+		for {
+			typ, data, err := conn.Read(r.Context())
+			if err != nil {
+				return
+			}
+			if typ == ws.MessageText && strings.Contains(string(data), "KeepAlive") {
+				select {
+				case keepaliveSeen <- struct{}{}:
+				default:
+				}
+				msg, _ := json.Marshal(map[string]any{
+					"is_final": true,
+					"channel": map[string]any{
+						"alternatives": []map[string]any{{"transcript": "after reconnect"}},
+					},
+				})
+				_ = conn.Write(r.Context(), ws.MessageText, msg)
+				return
+			}
+		}
+	}))
+	defer srv.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+	stt := deepgram.NewSTTService(deepgram.STTConfig{
+		APIKey:            "dg-key",
+		URL:               wsURL,
+		KeepaliveInterval: 20 * time.Millisecond,
+		ReconnectBackoff:  10 * time.Millisecond,
+	})
+
+	got := make(chan string, 1)
+	sink := pipeline.FuncProcessor("Sink", func(ctx context.Context, bp *pipeline.BaseProcessor, f frames.Frame, dir pipeline.Direction) error {
+		if tf, ok := f.(*frames.TranscriptionFrame); ok {
+			got <- tf.Text
+		}
+		return bp.PushFrame(ctx, f, dir)
+	})
+
+	p := pipeline.New(stt, sink)
+	if err := p.Start(t.Context()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() { _ = p.Stop(context.Background()) }()
+
+	select {
+	case text := <-got:
+		if text != "after reconnect" {
+			t.Fatalf("got = %q, want = %q", text, "after reconnect")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for reconnect transcript (conns=%d)", connCount.Load())
+	}
+	select {
+	case <-keepaliveSeen:
+	default:
+		t.Fatalf("expected KeepAlive message on reconnected socket")
 	}
 }

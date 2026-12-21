@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	ws "github.com/coder/websocket"
 
@@ -17,14 +18,17 @@ import (
 
 // TTSConfig configures an ElevenLabs WebSocket streaming TTS processor.
 type TTSConfig struct {
-	APIKey     string
-	VoiceID    string
-	ModelID    string
-	SampleRate int
-	URL        string
+	APIKey            string
+	VoiceID           string
+	ModelID           string
+	SampleRate        int
+	URL               string
+	KeepaliveInterval time.Duration
+	ReconnectBackoff  time.Duration
 }
 
-// TTSService streams text to ElevenLabs stream-input WebSocket and emits TTSAudioRawFrames.
+// TTSService streams text to ElevenLabs stream-input WebSocket and emits TTSAudioRawFrames,
+// supporting keepalive, InterruptionFrame flush/reset, and exponential-backoff reconnection.
 type TTSService struct {
 	*pipeline.BaseProcessor
 	cfg        TTSConfig
@@ -41,6 +45,12 @@ func NewTTSService(cfg TTSConfig) *TTSService {
 	if cfg.SampleRate <= 0 {
 		cfg.SampleRate = 24000
 	}
+	if cfg.KeepaliveInterval <= 0 {
+		cfg.KeepaliveInterval = 15 * time.Second
+	}
+	if cfg.ReconnectBackoff <= 0 {
+		cfg.ReconnectBackoff = 100 * time.Millisecond
+	}
 	if cfg.URL == "" {
 		cfg.URL = fmt.Sprintf(
 			"wss://api.elevenlabs.io/v1/text-to-speech/%s/stream-input?model_id=%s&output_format=pcm_%d",
@@ -52,19 +62,27 @@ func NewTTSService(cfg TTSConfig) *TTSService {
 	return s
 }
 
-// Start connects to ElevenLabs WebSocket and sends the BOS handshake message.
-func (s *TTSService) Start(ctx context.Context) error {
+func (s *TTSService) dialAndBOS(ctx context.Context) (*ws.Conn, error) {
 	hdr := http.Header{}
 	if s.cfg.APIKey != "" {
 		hdr.Set("xi-api-key", s.cfg.APIKey)
 	}
 	conn, _, err := ws.Dial(ctx, s.cfg.URL, &ws.DialOptions{HTTPHeader: hdr})
 	if err != nil {
-		return fmt.Errorf("dial elevenlabs tts: %w", err)
+		return nil, fmt.Errorf("dial elevenlabs tts: %w", err)
 	}
 	bos, _ := json.Marshal(map[string]any{"text": " "})
 	if err := conn.Write(ctx, ws.MessageText, bos); err != nil {
 		_ = conn.Close(ws.StatusInternalError, "bos failed")
+		return nil, err
+	}
+	return conn, nil
+}
+
+// Start connects to ElevenLabs WebSocket and sends the BOS handshake message.
+func (s *TTSService) Start(ctx context.Context) error {
+	conn, err := s.dialAndBOS(ctx)
+	if err != nil {
 		return err
 	}
 
@@ -80,6 +98,7 @@ func (s *TTSService) Start(ctx context.Context) error {
 		return err
 	}
 	s.Go(func() { s.readLoop(rctx) })
+	s.Go(func() { s.keepaliveLoop(rctx) })
 	return nil
 }
 
@@ -102,6 +121,16 @@ func (s *TTSService) Stop(ctx context.Context) error {
 
 func (s *TTSService) handleFrame(ctx context.Context, frame frames.Frame, dir pipeline.Direction) error {
 	if dir != pipeline.Downstream {
+		return s.PushFrame(ctx, frame, dir)
+	}
+	if _, ok := frame.(*frames.InterruptionFrame); ok {
+		// Close current stream so readLoop reconnects with a fresh BOS.
+		s.mu.Lock()
+		conn := s.conn
+		s.mu.Unlock()
+		if conn != nil {
+			_ = conn.Close(ws.StatusNormalClosure, "interrupted")
+		}
 		return s.PushFrame(ctx, frame, dir)
 	}
 	var text string
@@ -128,7 +157,58 @@ func (s *TTSService) handleFrame(ctx context.Context, frame frames.Frame, dir pi
 	if err != nil {
 		return err
 	}
-	return conn.Write(ctx, ws.MessageText, msg)
+	_ = conn.Write(ctx, ws.MessageText, msg)
+	return nil
+}
+
+func (s *TTSService) keepaliveLoop(ctx context.Context) {
+	ticker := time.NewTicker(s.cfg.KeepaliveInterval)
+	defer ticker.Stop()
+	ping := []byte(`{"text":" "}`)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.mu.Lock()
+			conn := s.conn
+			s.mu.Unlock()
+			if conn != nil {
+				_ = conn.Write(ctx, ws.MessageText, ping)
+			}
+		}
+	}
+}
+
+func (s *TTSService) reconnect(ctx context.Context) *ws.Conn {
+	backoff := s.cfg.ReconnectBackoff
+	for {
+		if ctx.Err() != nil {
+			return nil
+		}
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil
+		case <-timer.C:
+		}
+		conn, err := s.dialAndBOS(ctx)
+		if err == nil {
+			s.mu.Lock()
+			old := s.conn
+			s.conn = conn
+			s.mu.Unlock()
+			if old != nil {
+				_ = old.Close(ws.StatusNormalClosure, "reconnected")
+			}
+			return conn
+		}
+		backoff *= 2
+		if backoff > 2*time.Second {
+			backoff = 2 * time.Second
+		}
+	}
 }
 
 func (s *TTSService) readLoop(ctx context.Context) {
@@ -141,7 +221,13 @@ func (s *TTSService) readLoop(ctx context.Context) {
 		}
 		_, data, err := conn.Read(ctx)
 		if err != nil {
-			return
+			if ctx.Err() != nil {
+				return
+			}
+			if s.reconnect(ctx) == nil {
+				return
+			}
+			continue
 		}
 		var ev struct {
 			Audio   string `json:"audio"`

@@ -151,6 +151,14 @@ func (s *LLMService) runMessages(ctx context.Context, lctx *llm.Context) error {
 		_ = s.PushFrame(ctx, frames.NewLLMFullResponseEndFrame(), pipeline.Downstream)
 	}()
 
+	type partialTool struct {
+		id   string
+		name string
+		args strings.Builder
+	}
+	toolsByIdx := map[int]*partialTool{}
+	var toolOrder []int
+
 	gotFirst := false
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
@@ -161,29 +169,71 @@ func (s *LLMService) runMessages(ctx context.Context, lctx *llm.Context) error {
 		}
 		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
 		var ev struct {
-			Type  string `json:"type"`
-			Delta struct {
+			Type         string `json:"type"`
+			Index        int    `json:"index"`
+			ContentBlock struct {
 				Type string `json:"type"`
-				Text string `json:"text"`
+				ID   string `json:"id"`
+				Name string `json:"name"`
+			} `json:"content_block"`
+			Delta struct {
+				Type        string `json:"type"`
+				Text        string `json:"text"`
+				PartialJSON string `json:"partial_json"`
 			} `json:"delta"`
 		}
 		if json.Unmarshal([]byte(data), &ev) != nil {
 			continue
 		}
-		if ev.Type == "content_block_delta" && ev.Delta.Type == "text_delta" && ev.Delta.Text != "" {
-			if !gotFirst {
-				gotFirst = true
-				_ = s.PushFrame(ctx, frames.NewMetricsFrame(frames.MetricsData{
-					Kind:      frames.MetricsKindTTFB,
-					Processor: s.Name(),
-					Model:     s.cfg.Model,
-					Value:     time.Since(start).Seconds(),
-				}), pipeline.Downstream)
+		switch ev.Type {
+		case "content_block_start":
+			if ev.ContentBlock.Type == "tool_use" {
+				toolsByIdx[ev.Index] = &partialTool{
+					id:   ev.ContentBlock.ID,
+					name: ev.ContentBlock.Name,
+				}
+				toolOrder = append(toolOrder, ev.Index)
 			}
-			if err := s.PushFrame(ctx, frames.NewLLMTextFrame(ev.Delta.Text), pipeline.Downstream); err != nil {
-				return err
+		case "content_block_delta":
+			switch ev.Delta.Type {
+			case "text_delta":
+				if ev.Delta.Text != "" {
+					if !gotFirst {
+						gotFirst = true
+						_ = s.PushFrame(ctx, frames.NewMetricsFrame(frames.MetricsData{
+							Kind:      frames.MetricsKindTTFB,
+							Processor: s.Name(),
+							Model:     s.cfg.Model,
+							Value:     time.Since(start).Seconds(),
+						}), pipeline.Downstream)
+					}
+					if err := s.PushFrame(ctx, frames.NewLLMTextFrame(ev.Delta.Text), pipeline.Downstream); err != nil {
+						return err
+					}
+				}
+			case "input_json_delta":
+				if pt, ok := toolsByIdx[ev.Index]; ok {
+					pt.args.WriteString(ev.Delta.PartialJSON)
+				}
 			}
 		}
 	}
-	return scanner.Err()
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+
+	for _, idx := range toolOrder {
+		pt := toolsByIdx[idx]
+		var parsed map[string]any
+		if rawArgs := strings.TrimSpace(pt.args.String()); rawArgs != "" {
+			_ = json.Unmarshal([]byte(rawArgs), &parsed)
+		}
+		_ = s.PushFrame(ctx, frames.NewFunctionCallInProgressFrame(pt.name, pt.id, parsed), pipeline.Downstream)
+		res, callErr := lctx.InvokeTool(ctx, pt.name, parsed)
+		if callErr != nil {
+			res = map[string]string{"error": callErr.Error()}
+		}
+		_ = s.PushFrame(ctx, frames.NewFunctionCallResultFrame(pt.name, pt.id, parsed, res, true), pipeline.Downstream)
+	}
+	return nil
 }

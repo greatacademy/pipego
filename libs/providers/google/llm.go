@@ -96,6 +96,20 @@ func (s *LLMService) runGenerate(ctx context.Context, lctx *llm.Context) error {
 	if len(sysParts) > 0 {
 		reqBody["systemInstruction"] = map[string]any{"parts": sysParts}
 	}
+	if schemas := lctx.ToolSchemas(); len(schemas) > 0 {
+		decls := make([]map[string]any, 0, len(schemas))
+		for _, ts := range schemas {
+			decl := map[string]any{
+				"name":        ts.Name,
+				"description": ts.Description,
+			}
+			if ts.Parameters != nil {
+				decl["parameters"] = ts.Parameters
+			}
+			decls = append(decls, decl)
+		}
+		reqBody["tools"] = []map[string]any{{"functionDeclarations": decls}}
+	}
 
 	raw, err := json.Marshal(reqBody)
 	if err != nil {
@@ -126,6 +140,12 @@ func (s *LLMService) runGenerate(ctx context.Context, lctx *llm.Context) error {
 		_ = s.PushFrame(ctx, frames.NewLLMFullResponseEndFrame(), pipeline.Downstream)
 	}()
 
+	type geminiFuncCall struct {
+		Name string         `json:"name"`
+		Args map[string]any `json:"args"`
+	}
+	var pendingCalls []geminiFuncCall
+
 	gotFirst := false
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
@@ -139,7 +159,8 @@ func (s *LLMService) runGenerate(ctx context.Context, lctx *llm.Context) error {
 			Candidates []struct {
 				Content struct {
 					Parts []struct {
-						Text string `json:"text"`
+						Text         string          `json:"text"`
+						FunctionCall *geminiFuncCall `json:"functionCall"`
 					} `json:"parts"`
 				} `json:"content"`
 			} `json:"candidates"`
@@ -149,6 +170,9 @@ func (s *LLMService) runGenerate(ctx context.Context, lctx *llm.Context) error {
 		}
 		for _, cand := range chunk.Candidates {
 			for _, part := range cand.Content.Parts {
+				if part.FunctionCall != nil && part.FunctionCall.Name != "" {
+					pendingCalls = append(pendingCalls, *part.FunctionCall)
+				}
 				if part.Text == "" {
 					continue
 				}
@@ -167,5 +191,18 @@ func (s *LLMService) runGenerate(ctx context.Context, lctx *llm.Context) error {
 			}
 		}
 	}
-	return scanner.Err()
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+
+	for i, fc := range pendingCalls {
+		callID := fmt.Sprintf("gemini_call_%d", i+1)
+		_ = s.PushFrame(ctx, frames.NewFunctionCallInProgressFrame(fc.Name, callID, fc.Args), pipeline.Downstream)
+		res, callErr := lctx.InvokeTool(ctx, fc.Name, fc.Args)
+		if callErr != nil {
+			res = map[string]string{"error": callErr.Error()}
+		}
+		_ = s.PushFrame(ctx, frames.NewFunctionCallResultFrame(fc.Name, callID, fc.Args, res, true), pipeline.Downstream)
+	}
+	return nil
 }
