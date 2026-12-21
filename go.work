@@ -6,6 +6,7 @@ use (
 	./libs/frames
 	./libs/llm
 	./libs/pipeline
+	./libs/rtvi
 	./libs/turns
 	./libs/worker
 )
