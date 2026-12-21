@@ -12,13 +12,33 @@ import (
 	"github.com/greatacademy/pipego/libs/pipeline"
 )
 
+// JudgeFunc evaluates a bot turn against natural-language criteria (for example,
+// via an LLM-as-a-Judge provider). Returning passed=false fails the turn with reason.
+type JudgeFunc func(ctx context.Context, userText, botText, criteria string) (passed bool, reason string, err error)
+
+// RunConfig holds optional configuration for scenario execution.
+type RunConfig struct {
+	Judge JudgeFunc
+}
+
+// RunOption configures RunScenario or RunRemoteWebSocketScenario.
+type RunOption func(*RunConfig)
+
+// WithJudge installs an LLM-as-a-Judge evaluator for Assertion.JudgeCriteria.
+func WithJudge(fn JudgeFunc) RunOption {
+	return func(c *RunConfig) {
+		c.Judge = fn
+	}
+}
+
 // Assertion checks a single behavioral expectation against a bot turn's output.
 type Assertion struct {
-	Contains     string             `json:"contains,omitempty" yaml:"contains,omitempty"`
-	NotContains  string             `json:"not_contains,omitempty" yaml:"not_contains,omitempty"`
-	MatchRegex   string             `json:"match_regex,omitempty" yaml:"match_regex,omitempty"`
-	MaxLatencyMs int64              `json:"max_latency_ms,omitempty" yaml:"max_latency_ms,omitempty"`
-	Custom       func(string) error `json:"-" yaml:"-"`
+	Contains      string             `json:"contains,omitempty" yaml:"contains,omitempty"`
+	NotContains   string             `json:"not_contains,omitempty" yaml:"not_contains,omitempty"`
+	MatchRegex    string             `json:"match_regex,omitempty" yaml:"match_regex,omitempty"`
+	MaxLatencyMs  int64              `json:"max_latency_ms,omitempty" yaml:"max_latency_ms,omitempty"`
+	JudgeCriteria string             `json:"judge_criteria,omitempty" yaml:"judge_criteria,omitempty"`
+	Custom        func(string) error `json:"-" yaml:"-"`
 }
 
 // Turn represents one scripted user utterance and its expected assertions.
@@ -52,6 +72,17 @@ type Report struct {
 
 // RunScenario drives processors through every turn in scenario and evaluates all assertions.
 func RunScenario(ctx context.Context, scenario Scenario, processors ...pipeline.Processor) (*Report, error) {
+	return RunScenarioWithOptions(ctx, scenario, processors)
+}
+
+// RunScenarioWithOptions drives processors through every turn in scenario using opts.
+func RunScenarioWithOptions(ctx context.Context, scenario Scenario, processors []pipeline.Processor, opts ...RunOption) (*Report, error) {
+	var cfg RunConfig
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
 	var mu sync.Mutex
 	var buf strings.Builder
 	turnDone := make(chan string, 8)
@@ -131,7 +162,7 @@ func RunScenario(ctx context.Context, scenario Scenario, processors ...pipeline.
 		if timedOut {
 			tr.Failures = append(tr.Failures, fmt.Sprintf("timed out after %v", timeout))
 		} else {
-			tr.Failures = evaluateAssertions(botText, latency, turn.Assertions)
+			tr.Failures = evaluateAssertions(ctx, turn.UserText, botText, latency, turn.Assertions, cfg.Judge)
 			if len(tr.Failures) > 0 {
 				tr.Passed = false
 			}
@@ -147,7 +178,7 @@ func RunScenario(ctx context.Context, scenario Scenario, processors ...pipeline.
 	return report, nil
 }
 
-func evaluateAssertions(botText string, latency time.Duration, assertions []Assertion) []string {
+func evaluateAssertions(ctx context.Context, userText, botText string, latency time.Duration, assertions []Assertion, judge JudgeFunc) []string {
 	var failures []string
 	lower := strings.ToLower(botText)
 	for _, a := range assertions {
@@ -167,6 +198,18 @@ func evaluateAssertions(botText string, latency time.Duration, assertions []Asse
 		}
 		if a.MaxLatencyMs > 0 && latency.Milliseconds() > a.MaxLatencyMs {
 			failures = append(failures, fmt.Sprintf("latency %dms exceeded max %dms", latency.Milliseconds(), a.MaxLatencyMs))
+		}
+		if a.JudgeCriteria != "" {
+			if judge == nil {
+				failures = append(failures, fmt.Sprintf("judge_criteria %q requires WithJudge", a.JudgeCriteria))
+			} else {
+				ok, reason, err := judge(ctx, userText, botText, a.JudgeCriteria)
+				if err != nil {
+					failures = append(failures, fmt.Sprintf("judge error: %v", err))
+				} else if !ok {
+					failures = append(failures, fmt.Sprintf("judge rejected (%s): %s", a.JudgeCriteria, reason))
+				}
+			}
 		}
 		if a.Custom != nil {
 			if err := a.Custom(botText); err != nil {

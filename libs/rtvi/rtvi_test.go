@@ -57,3 +57,60 @@ func TestRTVIProcessorAndObserver(t *testing.T) {
 		}
 	})
 }
+
+// source: tests/test_rtvi_conformance.py
+func TestRTVIConformanceFunctionCallAndAudioLevels(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		proc := rtvi.NewProcessor(nil)
+		var mu sync.Mutex
+		observed := map[string]int{}
+		obs := rtvi.NewObserver(func(m rtvi.Message) {
+			mu.Lock()
+			observed[m.Type]++
+			mu.Unlock()
+		})
+
+		var gotResult *frames.FunctionCallResultFrame
+		tap := pipeline.FuncProcessor("tap", func(ctx context.Context, bp *pipeline.BaseProcessor, f frames.Frame, dir pipeline.Direction) error {
+			if dir == pipeline.Downstream {
+				if rf, ok := f.(*frames.FunctionCallResultFrame); ok {
+					mu.Lock()
+					gotResult = rf
+					mu.Unlock()
+				}
+			}
+			return bp.PushFrame(ctx, f, dir)
+		})
+
+		p := pipeline.New(proc, tap)
+		p.SetObservers([]pipeline.Observer{obs})
+		if err := p.Start(t.Context()); err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		defer func() { _ = p.Stop(context.Background()) }()
+
+		_ = p.QueueFrame(t.Context(), frames.NewStartFrame(), pipeline.Downstream)
+		_ = p.QueueFrame(t.Context(), frames.NewInputAudioRawFrame([]byte{0x00, 0x40, 0x00, 0x40}, 16000, 1), pipeline.Downstream)
+		_ = p.QueueFrame(t.Context(), frames.NewFunctionCallInProgressFrame("get_time", "c1", map[string]any{"tz": "UTC"}), pipeline.Downstream)
+		_ = p.QueueFrame(t.Context(), frames.NewTransportMessageFrame(rtvi.NewMessage("llm-function-call-result", map[string]any{
+			"function_name": "get_time",
+			"tool_call_id":  "c1",
+			"arguments":     map[string]any{"tz": "UTC"},
+			"result":        "12:00Z",
+		})), pipeline.Downstream)
+		_ = p.QueueFrame(t.Context(), frames.NewEndFrame(), pipeline.Downstream)
+		<-p.Done()
+
+		mu.Lock()
+		defer mu.Unlock()
+		if observed["user-audio-level"] == 0 {
+			t.Fatalf("expected user-audio-level RTVI event, got %v", observed)
+		}
+		if observed["llm-function-call"] == 0 {
+			t.Fatalf("expected llm-function-call RTVI event, got %v", observed)
+		}
+		if gotResult == nil || gotResult.FunctionName != "get_time" || gotResult.ToolCallID != "c1" {
+			t.Fatalf("expected FunctionCallResultFrame from client message, got %+v", gotResult)
+		}
+	})
+}

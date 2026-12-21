@@ -2,7 +2,9 @@ package rtvi
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
+	"math"
 	"sync"
 
 	"github.com/greatacademy/pipego/libs/frames"
@@ -76,6 +78,14 @@ func (rp *Processor) handleFrame(ctx context.Context, frame frames.Frame, dir pi
 			if content, _ := m["content"].(string); content != "" {
 				return rp.PushFrame(ctx, frames.NewTranscriptionFrame(content, "client", ""), pipeline.Downstream)
 			}
+		}
+		return nil
+	case "llm-function-call-result":
+		if m, ok := msg.Data.(map[string]any); ok {
+			fnName, _ := m["function_name"].(string)
+			callID, _ := m["tool_call_id"].(string)
+			args, _ := m["arguments"].(map[string]any)
+			return rp.PushFrame(ctx, frames.NewFunctionCallResultFrame(fnName, callID, args, m["result"], true), pipeline.Downstream)
 		}
 		return nil
 	case "disconnect-bot":
@@ -183,6 +193,20 @@ func (o *Observer) OnPushFrame(ev pipeline.FrameEvent) {
 		o.send(NewMessage("bot-tts-text", map[string]any{"text": f.Text}))
 	case *frames.TTSStoppedFrame:
 		o.send(NewMessage("bot-tts-stopped", nil))
+	case *frames.FunctionCallInProgressFrame:
+		o.send(NewMessage("llm-function-call", map[string]any{
+			"function_name": f.FunctionName,
+			"tool_call_id":  f.ToolCallID,
+			"args":          f.Arguments,
+		}))
+	case *frames.InputAudioRawFrame:
+		if len(f.Audio) >= 2 {
+			o.send(NewMessage("user-audio-level", map[string]any{"value": pcm16RMSLevel(f.Audio)}))
+		}
+	case *frames.OutputAudioRawFrame:
+		if len(f.Audio) >= 2 {
+			o.send(NewMessage("bot-audio-level", map[string]any{"value": pcm16RMSLevel(f.Audio)}))
+		}
 	case *frames.MetricsFrame:
 		o.send(NewMessage("metrics", f.Data))
 	case *frames.ErrorFrame:
@@ -191,4 +215,22 @@ func (o *Observer) OnPushFrame(ev pipeline.FrameEvent) {
 			"fatal": f.Fatal,
 		}))
 	}
+}
+
+func pcm16RMSLevel(pcm []byte) float64 {
+	n := len(pcm) / 2
+	if n == 0 {
+		return 0
+	}
+	var sum float64
+	for i := range n {
+		s := int16(binary.LittleEndian.Uint16(pcm[i*2 : i*2+2]))
+		v := float64(s) / 32768.0
+		sum += v * v
+	}
+	level := math.Sqrt(sum / float64(n))
+	if level > 1.0 {
+		return 1.0
+	}
+	return level
 }
