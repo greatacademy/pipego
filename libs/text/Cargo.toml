@@ -1,0 +1,26 @@
+[workspace]
+
+[package]
+name = "pipego-text"
+description = "Streaming sentence segmentation, Markdown stripping, and expressive tag parsing compiled to WASM for Go (wazero) and web"
+version = "0.0.0"
+edition = "2024"
+license = "BSD-2-Clause"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

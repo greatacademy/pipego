@@ -1,0 +1,39 @@
+package text_test
+
+import (
+	"testing"
+
+	text "github.com/greatacademy/pipego/libs/text/go"
+)
+
+func TestWASMTextEngine(t *testing.T) {
+	rt, err := text.NewRuntime(t.Context())
+	if err != nil {
+		t.Fatalf("NewRuntime: %v", err)
+	}
+	defer func() { _ = rt.Close(t.Context()) }()
+
+	sess, err := rt.NewSession(t.Context())
+	if err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+	defer func() { _ = sess.Close(t.Context()) }()
+
+	got, err := sess.PushSentenceChunk(t.Context(), "Hello Dr. Smith. How are you? ")
+	if err != nil {
+		t.Fatalf("PushSentenceChunk: %v", err)
+	}
+	if len(got) != 2 || got[0] != "Hello Dr. Smith." || got[1] != "How are you?" {
+		t.Fatalf("got = %v", got)
+	}
+
+	cleaned, err := sess.StripMarkdown(t.Context(), "**Bold** [link](https://x.io)")
+	if err != nil || cleaned != "Bold link" {
+		t.Fatalf("StripMarkdown: got = %q, err = %v", cleaned, err)
+	}
+
+	segs, err := sess.ParseExpressive(t.Context(), "Hi [laugh] there")
+	if err != nil || len(segs) != 3 || segs[1].Kind != "tag" || segs[1].Value != "laugh" {
+		t.Fatalf("ParseExpressive: got = %+v, err = %v", segs, err)
+	}
+}

@@ -4,8 +4,10 @@ use (
 	./libs/audio
 	./libs/bus
 	./libs/dsp/go
+	./libs/eval
 	./libs/frames
 	./libs/llm
+	./libs/otel
 	./libs/pipeline
 	./libs/providers/anthropic
 	./libs/providers/cartesia
@@ -14,6 +16,8 @@ use (
 	./libs/providers/google
 	./libs/providers/openai
 	./libs/rtvi
+	./libs/smartturn/go
+	./libs/text/go
 	./libs/transports/webrtc
 	./libs/transports/websocket
 	./libs/turns
