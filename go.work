@@ -23,6 +23,8 @@ use (
 	./libs/rtvi
 	./libs/smartturn/go
 	./libs/text/go
+	./libs/transports/livekit
+	./libs/transports/sip
 	./libs/transports/webrtc
 	./libs/transports/websocket
 	./libs/turns
