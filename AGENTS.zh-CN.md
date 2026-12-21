@@ -7,6 +7,7 @@
 | 文档 | 内容 |
 | :--- | :--- |
 | [docs/architecture.zh-CN.md](docs/architecture.zh-CN.md) | 定位与原则、可行性分析、Go + Rust 混用架构、技术选型、目录结构、依赖规则与路线图 |
+| [docs/parity.zh-CN.md](docs/parity.zh-CN.md) | Pipecat → PipeGo 功能与测试对照矩阵、摒弃的历史遗留项 |
 
 ## 项目概览
 
@@ -58,6 +59,7 @@ pnpm nx show projects                                 # 列出自动推断的项
 
 ## 文档
 - `docs/` 下文档以英文为主（`x.md`），并附简体中文参照（`x.zh-CN.md`），两者均以语言切换行开头，在同一提交中同步更新。
+- 每移植一项 Pipecat 功能或测试用例，同步更新 [docs/parity.md](docs/parity.md) 与 [docs/parity.zh-CN.md](docs/parity.zh-CN.md)；不保留 Pipecat 历史废弃 API 兼容。
 
 ## 提交
 - 使用 Conventional Commits（`feat(frames): ...`、`fix(pipeline): ...`、`docs: ...`）；每次提交只包含一个逻辑变更。
