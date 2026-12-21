@@ -37,3 +37,18 @@ func TestWASMTextEngine(t *testing.T) {
 		t.Fatalf("ParseExpressive: got = %+v, err = %v", segs, err)
 	}
 }
+
+// source: tests/test_skip_tags_aggregator.py, tests/test_word_count.py
+func TestSkipTagsAggregatorAndWordCount(t *testing.T) {
+	agg := text.NewSkipTagsAggregator("<spell>", "</spell>")
+	if out := agg.Push("Code is <spell>A. B. "); len(out) != 0 {
+		t.Fatalf("should not split inside <spell> tag, got = %v", out)
+	}
+	out := agg.Push("C.</spell> Done. ")
+	if len(out) != 2 || out[0] != "Code is <spell>A. B. C.</spell>" || out[1] != "Done." {
+		t.Fatalf("unexpected SkipTags output: %v", out)
+	}
+	if got := text.WordCount("hello brave new world"); got != 4 {
+		t.Fatalf("WordCount: got = %d, want = 4", got)
+	}
+}
