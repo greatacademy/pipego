@@ -4,4 +4,5 @@ use (
 	./libs/bus
 	./libs/frames
 	./libs/pipeline
+	./libs/worker
 )
