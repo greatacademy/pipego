@@ -26,6 +26,7 @@ use (
 	./libs/smartturn/go
 	./libs/text/go
 	./libs/transports/livekit
+	./libs/transports/local
 	./libs/transports/sip
 	./libs/transports/webrtc
 	./libs/transports/websocket

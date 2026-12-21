@@ -21,14 +21,16 @@ import (
 
 // Config configures a LiveKit Room Transport.
 type Config struct {
-	URL             string
-	APIKey          string
-	APISecret       string
-	RoomName        string
-	Identity        string
-	Token           string
-	InputSampleRate int
-	Resampler       audio.Resampler
+	URL                       string
+	APIKey                    string
+	APISecret                 string
+	RoomName                  string
+	Identity                  string
+	Token                     string
+	InputSampleRate           int
+	Resampler                 audio.Resampler
+	OnParticipantConnected    func(identity string)
+	OnParticipantDisconnected func(identity string)
 }
 
 // GenerateToken mints a LiveKit JWT access token for joining roomName as identity.
@@ -87,6 +89,16 @@ func (t *Transport) Output() pipeline.Processor { return t.output }
 // Connect joins the LiveKit room and publishes a local PCMU audio track.
 func (t *Transport) Connect(_ context.Context) error {
 	cb := &lksdk.RoomCallback{
+		OnParticipantConnected: func(p *lksdk.RemoteParticipant) {
+			if t.cfg.OnParticipantConnected != nil && p != nil {
+				t.cfg.OnParticipantConnected(p.Identity())
+			}
+		},
+		OnParticipantDisconnected: func(p *lksdk.RemoteParticipant) {
+			if t.cfg.OnParticipantDisconnected != nil && p != nil {
+				t.cfg.OnParticipantDisconnected(p.Identity())
+			}
+		},
 		ParticipantCallback: lksdk.ParticipantCallback{
 			OnTrackSubscribed: func(track *webrtc.TrackRemote, _ *lksdk.RemoteTrackPublication, _ *lksdk.RemoteParticipant) {
 				if track.Kind() == webrtc.RTPCodecTypeAudio {

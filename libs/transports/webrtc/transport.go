@@ -20,12 +20,14 @@ import (
 
 // Config configures a Pion WebRTC Transport.
 type Config struct {
-	ICEServers      []webrtc.ICEServer
-	InputSampleRate int
-	Resampler       audio.Resampler
+	ICEServers              []webrtc.ICEServer
+	InputSampleRate         int
+	Resampler               audio.Resampler
+	EnableVideo             bool
+	OnConnectionStateChange func(webrtc.PeerConnectionState)
 }
 
-// Transport bridges a Pion WebRTC PeerConnection (audio tracks + DataChannel)
+// Transport bridges a Pion WebRTC PeerConnection (audio/video tracks + DataChannel)
 // to PipeGo Input and Output pipeline processors.
 type Transport struct {
 	cfg Config
@@ -33,6 +35,7 @@ type Transport struct {
 	mu         sync.Mutex
 	pc         *webrtc.PeerConnection
 	audioTrack *webrtc.TrackLocalStaticSample
+	videoTrack *webrtc.TrackLocalStaticSample
 	dc         *webrtc.DataChannel
 
 	input  *inputProcessor
@@ -69,10 +72,31 @@ func NewTransport(cfg Config) (*Transport, error) {
 		return nil, fmt.Errorf("add audio track: %w", err)
 	}
 
+	var videoTrack *webrtc.TrackLocalStaticSample
+	if cfg.EnableVideo {
+		videoTrack, err = webrtc.NewTrackLocalStaticSample(
+			webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeVP8, ClockRate: 90000},
+			"video",
+			"pipego",
+		)
+		if err != nil {
+			_ = pc.Close()
+			return nil, fmt.Errorf("new video track: %w", err)
+		}
+		if _, err := pc.AddTrack(videoTrack); err != nil {
+			_ = pc.Close()
+			return nil, fmt.Errorf("add video track: %w", err)
+		}
+	}
+
 	t := &Transport{
 		cfg:        cfg,
 		pc:         pc,
 		audioTrack: audioTrack,
+		videoTrack: videoTrack,
+	}
+	if cfg.OnConnectionStateChange != nil {
+		pc.OnConnectionStateChange(cfg.OnConnectionStateChange)
 	}
 	t.input = &inputProcessor{transport: t}
 	t.input.BaseProcessor = pipeline.NewBaseProcessor("WebRTCInput", t.input.handleFrame)
