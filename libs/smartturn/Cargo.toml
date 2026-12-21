@@ -2,7 +2,7 @@
 
 [package]
 name = "pipego-smartturn"
-description = "Whisper 80-bin Log-Mel feature extraction and SmartTurn v3 turn-completion analysis compiled to WASM for Go via wazero"
+description = "Whisper 80-bin Log-Mel feature extraction and SmartTurn v3.2 ONNX inference engine (native cdylib via ort + purego, WASM fallback via wazero)"
 version = "0.0.0"
 edition = "2024"
 license = "BSD-2-Clause"
@@ -13,6 +13,9 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 rustfft = "6.4"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ort = { version = "2.0.0-rc.10", default-features = false, features = ["std", "download-binaries", "tls-rustls"] }
 
 [profile.release]
 opt-level = "s"
