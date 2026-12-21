@@ -65,3 +65,42 @@ func TestDeepgramStreamingSTT(t *testing.T) {
 		t.Fatalf("timed out waiting for Deepgram transcript")
 	}
 }
+
+// source: tests/test_deepgram_tts.py
+func TestDeepgramAuraTTS(t *testing.T) {
+	pcm := []byte{1, 2, 3, 4, 5, 6}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/speak" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(pcm)
+	}))
+	defer srv.Close()
+
+	tts := deepgram.NewTTSService(deepgram.TTSConfig{APIKey: "dg-key", BaseURL: srv.URL})
+	got := make(chan []byte, 1)
+	sink := pipeline.FuncProcessor("Sink", func(ctx context.Context, bp *pipeline.BaseProcessor, f frames.Frame, dir pipeline.Direction) error {
+		if af, ok := f.(*frames.TTSAudioRawFrame); ok {
+			got <- af.Audio
+		}
+		return bp.PushFrame(ctx, f, dir)
+	})
+
+	p := pipeline.New(tts, sink)
+	if err := p.Start(t.Context()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() { _ = p.Stop(context.Background()) }()
+
+	_ = p.QueueFrame(t.Context(), frames.NewTTSSpeakFrame("hello aura"), pipeline.Downstream)
+
+	select {
+	case out := <-got:
+		if len(out) != len(pcm) {
+			t.Fatalf("got %d bytes, want %d", len(out), len(pcm))
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for Deepgram TTS audio")
+	}
+}
