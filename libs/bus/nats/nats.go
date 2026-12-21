@@ -2,7 +2,6 @@ package nats
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sync"
 
@@ -90,7 +89,7 @@ func (b *Bus) Stop(_ context.Context) error {
 	return conn.Drain()
 }
 
-// Publish serializes msg as JSON and publishes it to the target or broadcast subject.
+// Publish serializes msg as Protobuf BusEnvelope and publishes it to the target or broadcast subject.
 // LocalOnly messages bypass NATS and are dispatched in-process.
 func (b *Bus) Publish(ctx context.Context, msg bus.Message) error {
 	if msg.LocalOnly {
@@ -103,9 +102,9 @@ func (b *Bus) Publish(ctx context.Context, msg bus.Message) error {
 	if conn == nil {
 		return nats.ErrConnectionClosed
 	}
-	data, err := json.Marshal(msg)
+	data, err := bus.EncodeMessage(msg)
 	if err != nil {
-		return fmt.Errorf("marshal bus message: %w", err)
+		return fmt.Errorf("encode bus message: %w", err)
 	}
 	return conn.Publish(b.SubjectFor(msg), data)
 }
@@ -140,8 +139,8 @@ func (b *Bus) Subscribe(name string, handler bus.Handler) func() {
 
 func (b *Bus) attachLocked(ns *natsSub) error {
 	deliver := func(m *nats.Msg) {
-		var msg bus.Message
-		if err := json.Unmarshal(m.Data, &msg); err != nil {
+		msg, err := bus.DecodeMessage(m.Data)
+		if err != nil {
 			return
 		}
 		if msg.Source == ns.name && msg.Target == "" {

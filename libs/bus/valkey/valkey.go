@@ -2,7 +2,6 @@ package valkey
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -75,8 +74,7 @@ func (b *Bus) Start(ctx context.Context) error {
 	go func() {
 		ch := fmt.Sprintf("%s:broadcast", b.cfg.ChannelPrefix)
 		_ = client.Receive(rctx, client.B().Subscribe().Channel(ch).Build(), func(msg vk.PubSubMessage) {
-			var bm bus.Message
-			if json.Unmarshal([]byte(msg.Message), &bm) == nil {
+			if bm, err := bus.DecodeMessage([]byte(msg.Message)); err == nil {
 				b.dispatchLocal(rctx, bm)
 			}
 		})
@@ -101,7 +99,7 @@ func (b *Bus) Stop(_ context.Context) error {
 	return nil
 }
 
-// Publish serializes msg and publishes it to Valkey (or locally if LocalOnly is true).
+// Publish serializes msg as Protobuf BusEnvelope and publishes it to Valkey (or locally if LocalOnly is true).
 func (b *Bus) Publish(ctx context.Context, msg bus.Message) error {
 	if msg.LocalOnly {
 		b.dispatchLocal(ctx, msg)
@@ -113,7 +111,7 @@ func (b *Bus) Publish(ctx context.Context, msg bus.Message) error {
 	if client == nil {
 		return errors.New("valkey bus not started")
 	}
-	data, err := json.Marshal(msg)
+	data, err := bus.EncodeMessage(msg)
 	if err != nil {
 		return err
 	}
