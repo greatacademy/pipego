@@ -20,11 +20,13 @@ const defaultBaseURL = "https://api.anthropic.com/v1"
 
 // Config configures an Anthropic Claude streaming LLM processor.
 type Config struct {
-	APIKey     string
-	Model      string
-	MaxTokens  int
-	BaseURL    string
-	HTTPClient *http.Client
+	APIKey              string
+	Model               string
+	MaxTokens           int
+	ThinkingBudget      int  // optional extended thinking token budget (>0 enables thinking)
+	EnablePromptCaching bool // attaches ephemeral cache_control to system blocks
+	BaseURL             string
+	HTTPClient          *http.Client
 }
 
 // LLMService streams Claude Messages completions with tool calling.
@@ -79,7 +81,36 @@ func (s *LLMService) runMessages(ctx context.Context, lctx *llm.Context) error {
 		case llm.RoleSystem:
 			systemParts = append(systemParts, m.Content)
 		case llm.RoleUser:
-			apiMsgs = append(apiMsgs, map[string]any{"role": "user", "content": m.Content})
+			if len(m.Parts) > 0 {
+				blocks := make([]map[string]any, 0, len(m.Parts))
+				for _, p := range m.Parts {
+					switch p.Type {
+					case "text":
+						blocks = append(blocks, map[string]any{"type": "text", "text": p.Text})
+					case "image_base64":
+						mime := p.MIMEType
+						if mime == "" {
+							mime = "image/jpeg"
+						}
+						blocks = append(blocks, map[string]any{
+							"type": "image",
+							"source": map[string]any{
+								"type":       "base64",
+								"media_type": mime,
+								"data":       p.Data,
+							},
+						})
+					case "image_url":
+						blocks = append(blocks, map[string]any{
+							"type":   "image",
+							"source": map[string]any{"type": "url", "url": p.URL},
+						})
+					}
+				}
+				apiMsgs = append(apiMsgs, map[string]any{"role": "user", "content": blocks})
+			} else {
+				apiMsgs = append(apiMsgs, map[string]any{"role": "user", "content": m.Content})
+			}
 		case llm.RoleAssistant:
 			apiMsgs = append(apiMsgs, map[string]any{"role": "assistant", "content": m.Content})
 		case llm.RoleTool:
@@ -101,7 +132,21 @@ func (s *LLMService) runMessages(ctx context.Context, lctx *llm.Context) error {
 		"stream":     true,
 	}
 	if len(systemParts) > 0 {
-		reqBody["system"] = strings.Join(systemParts, "\n")
+		if s.cfg.EnablePromptCaching {
+			reqBody["system"] = []map[string]any{{
+				"type":          "text",
+				"text":          strings.Join(systemParts, "\n"),
+				"cache_control": map[string]string{"type": "ephemeral"},
+			}}
+		} else {
+			reqBody["system"] = strings.Join(systemParts, "\n")
+		}
+	}
+	if s.cfg.ThinkingBudget > 0 {
+		reqBody["thinking"] = map[string]any{
+			"type":          "enabled",
+			"budget_tokens": s.cfg.ThinkingBudget,
+		}
 	}
 	if schemas := lctx.ToolSchemas(); len(schemas) > 0 {
 		tools := make([]map[string]any, 0, len(schemas))
@@ -179,11 +224,25 @@ func (s *LLMService) runMessages(ctx context.Context, lctx *llm.Context) error {
 			Delta struct {
 				Type        string `json:"type"`
 				Text        string `json:"text"`
+				Thinking    string `json:"thinking"`
 				PartialJSON string `json:"partial_json"`
 			} `json:"delta"`
+			Usage *struct {
+				InputTokens  int `json:"input_tokens"`
+				OutputTokens int `json:"output_tokens"`
+			} `json:"usage"`
 		}
 		if json.Unmarshal([]byte(data), &ev) != nil {
 			continue
+		}
+		if ev.Usage != nil && (ev.Usage.InputTokens > 0 || ev.Usage.OutputTokens > 0) {
+			_ = s.PushFrame(ctx, frames.NewMetricsFrame(frames.MetricsData{
+				Kind:      frames.MetricsKindLLMUsage,
+				Processor: s.Name(),
+				Model:     s.cfg.Model,
+				PromptTok: ev.Usage.InputTokens,
+				ComplTok:  ev.Usage.OutputTokens,
+			}), pipeline.Downstream)
 		}
 		switch ev.Type {
 		case "content_block_start":
@@ -196,6 +255,12 @@ func (s *LLMService) runMessages(ctx context.Context, lctx *llm.Context) error {
 			}
 		case "content_block_delta":
 			switch ev.Delta.Type {
+			case "thinking_delta":
+				if ev.Delta.Thinking != "" {
+					if err := s.PushFrame(ctx, frames.NewLLMThoughtFrame(ev.Delta.Thinking), pipeline.Downstream); err != nil {
+						return err
+					}
+				}
 			case "text_delta":
 				if ev.Delta.Text != "" {
 					if !gotFirst {

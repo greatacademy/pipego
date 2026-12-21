@@ -17,11 +17,14 @@ use (
 	./libs/pipeline
 	./libs/proto
 	./libs/providers/anthropic
+	./libs/providers/assemblyai
+	./libs/providers/azure
 	./libs/providers/cartesia
 	./libs/providers/deepgram
 	./libs/providers/elevenlabs
 	./libs/providers/google
 	./libs/providers/openai
+	./libs/providers/openaicompat
 	./libs/rtvi
 	./libs/smartturn/go
 	./libs/text/go

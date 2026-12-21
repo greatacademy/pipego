@@ -20,10 +20,14 @@ const defaultBaseURL = "https://api.openai.com/v1"
 
 // LLMConfig configures an OpenAI Chat Completions streaming processor.
 type LLMConfig struct {
-	APIKey     string
-	Model      string
-	BaseURL    string
-	HTTPClient *http.Client
+	APIKey          string
+	Model           string
+	BaseURL         string
+	ReasoningEffort string         // optional: "low", "medium", "high"
+	ResponseFormat  map[string]any // optional: structured output / json_object
+	ExtraBody       map[string]any // optional extra top-level request fields
+	ExtraHeaders    map[string]string
+	HTTPClient      *http.Client
 }
 
 // LLMService streams chat completions (including tool calls) from OpenAI or any
@@ -69,7 +73,7 @@ func (s *LLMService) handleFrame(ctx context.Context, frame frames.Frame, dir pi
 
 type chatMessage struct {
 	Role       string         `json:"role"`
-	Content    string         `json:"content,omitempty"`
+	Content    any            `json:"content,omitempty"`
 	ToolCallID string         `json:"tool_call_id,omitempty"`
 	ToolCalls  []chatToolCall `json:"tool_calls,omitempty"`
 }
@@ -93,21 +97,20 @@ type chatToolDef struct {
 	} `json:"function"`
 }
 
-type chatRequest struct {
-	Model    string        `json:"model"`
-	Messages []chatMessage `json:"messages"`
-	Tools    []chatToolDef `json:"tools,omitempty"`
-	Stream   bool          `json:"stream"`
-}
-
 type chatStreamChunk struct {
 	Choices []struct {
 		Delta struct {
-			Content   string         `json:"content"`
-			ToolCalls []chatToolCall `json:"tool_calls"`
+			Content          string         `json:"content"`
+			ReasoningContent string         `json:"reasoning_content"`
+			ToolCalls        []chatToolCall `json:"tool_calls"`
 		} `json:"delta"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
+	Usage *struct {
+		PromptTokens     int `json:"prompt_tokens"`
+		CompletionTokens int `json:"completion_tokens"`
+		TotalTokens      int `json:"total_tokens"`
+	} `json:"usage"`
 }
 
 func (s *LLMService) runCompletion(ctx context.Context, lctx *llm.Context) error {
@@ -115,9 +118,28 @@ func (s *LLMService) runCompletion(ctx context.Context, lctx *llm.Context) error
 	msgs := lctx.Messages()
 	reqMsgs := make([]chatMessage, 0, len(msgs))
 	for _, m := range msgs {
+		var content any = m.Content
+		if len(m.Parts) > 0 {
+			parts := make([]map[string]any, 0, len(m.Parts))
+			for _, p := range m.Parts {
+				switch p.Type {
+				case "text":
+					parts = append(parts, map[string]any{"type": "text", "text": p.Text})
+				case "image_url":
+					parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": p.URL}})
+				case "image_base64":
+					mime := p.MIMEType
+					if mime == "" {
+						mime = "image/jpeg"
+					}
+					parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": "data:" + mime + ";base64," + p.Data}})
+				}
+			}
+			content = parts
+		}
 		cm := chatMessage{
 			Role:       string(m.Role),
-			Content:    m.Content,
+			Content:    content,
 			ToolCallID: m.ToolCallID,
 		}
 		for _, tc := range m.ToolCalls {
@@ -139,12 +161,26 @@ func (s *LLMService) runCompletion(ctx context.Context, lctx *llm.Context) error
 		tools = append(tools, td)
 	}
 
-	body, err := json.Marshal(chatRequest{
-		Model:    s.cfg.Model,
-		Messages: reqMsgs,
-		Tools:    tools,
-		Stream:   true,
-	})
+	reqMap := map[string]any{
+		"model":          s.cfg.Model,
+		"messages":       reqMsgs,
+		"stream":         true,
+		"stream_options": map[string]any{"include_usage": true},
+	}
+	if len(tools) > 0 {
+		reqMap["tools"] = tools
+	}
+	if s.cfg.ReasoningEffort != "" {
+		reqMap["reasoning_effort"] = s.cfg.ReasoningEffort
+	}
+	if s.cfg.ResponseFormat != nil {
+		reqMap["response_format"] = s.cfg.ResponseFormat
+	}
+	for k, v := range s.cfg.ExtraBody {
+		reqMap[k] = v
+	}
+
+	body, err := json.Marshal(reqMap)
 	if err != nil {
 		return err
 	}
@@ -157,6 +193,9 @@ func (s *LLMService) runCompletion(ctx context.Context, lctx *llm.Context) error
 	req.Header.Set("Content-Type", "application/json")
 	if s.cfg.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+s.cfg.APIKey)
+	}
+	for k, v := range s.cfg.ExtraHeaders {
+		req.Header.Set(k, v)
 	}
 
 	resp, err := s.client.Do(req)
@@ -200,10 +239,24 @@ func (s *LLMService) runCompletion(ctx context.Context, lctx *llm.Context) error
 		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
 			continue
 		}
+		if chunk.Usage != nil && chunk.Usage.TotalTokens > 0 {
+			_ = s.PushFrame(ctx, frames.NewMetricsFrame(frames.MetricsData{
+				Kind:      frames.MetricsKindLLMUsage,
+				Processor: s.Name(),
+				Model:     s.cfg.Model,
+				PromptTok: chunk.Usage.PromptTokens,
+				ComplTok:  chunk.Usage.CompletionTokens,
+			}), pipeline.Downstream)
+		}
 		if len(chunk.Choices) == 0 {
 			continue
 		}
 		delta := chunk.Choices[0].Delta
+		if delta.ReasoningContent != "" {
+			if err := s.PushFrame(ctx, frames.NewLLMThoughtFrame(delta.ReasoningContent), pipeline.Downstream); err != nil {
+				return err
+			}
+		}
 		if delta.Content != "" {
 			if !gotFirstToken {
 				gotFirstToken = true

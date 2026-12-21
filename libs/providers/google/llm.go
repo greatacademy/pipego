@@ -75,10 +75,29 @@ func (s *LLMService) runGenerate(ctx context.Context, lctx *llm.Context) error {
 		case llm.RoleSystem:
 			sysParts = append(sysParts, map[string]any{"text": m.Content})
 		case llm.RoleUser:
-			contents = append(contents, map[string]any{
-				"role":  "user",
-				"parts": []map[string]any{{"text": m.Content}},
-			})
+			if len(m.Parts) > 0 {
+				parts := make([]map[string]any, 0, len(m.Parts))
+				for _, p := range m.Parts {
+					switch p.Type {
+					case "text":
+						parts = append(parts, map[string]any{"text": p.Text})
+					case "image_base64":
+						mime := p.MIMEType
+						if mime == "" {
+							mime = "image/jpeg"
+						}
+						parts = append(parts, map[string]any{
+							"inlineData": map[string]string{"mimeType": mime, "data": p.Data},
+						})
+					}
+				}
+				contents = append(contents, map[string]any{"role": "user", "parts": parts})
+			} else {
+				contents = append(contents, map[string]any{
+					"role":  "user",
+					"parts": []map[string]any{{"text": m.Content}},
+				})
+			}
 		case llm.RoleAssistant:
 			contents = append(contents, map[string]any{
 				"role":  "model",
@@ -160,13 +179,27 @@ func (s *LLMService) runGenerate(ctx context.Context, lctx *llm.Context) error {
 				Content struct {
 					Parts []struct {
 						Text         string          `json:"text"`
+						Thought      bool            `json:"thought"`
 						FunctionCall *geminiFuncCall `json:"functionCall"`
 					} `json:"parts"`
 				} `json:"content"`
 			} `json:"candidates"`
+			UsageMetadata *struct {
+				PromptTokenCount     int `json:"promptTokenCount"`
+				CandidatesTokenCount int `json:"candidatesTokenCount"`
+			} `json:"usageMetadata"`
 		}
 		if json.Unmarshal([]byte(data), &chunk) != nil {
 			continue
+		}
+		if chunk.UsageMetadata != nil && (chunk.UsageMetadata.PromptTokenCount > 0 || chunk.UsageMetadata.CandidatesTokenCount > 0) {
+			_ = s.PushFrame(ctx, frames.NewMetricsFrame(frames.MetricsData{
+				Kind:      frames.MetricsKindLLMUsage,
+				Processor: s.Name(),
+				Model:     s.cfg.Model,
+				PromptTok: chunk.UsageMetadata.PromptTokenCount,
+				ComplTok:  chunk.UsageMetadata.CandidatesTokenCount,
+			}), pipeline.Downstream)
 		}
 		for _, cand := range chunk.Candidates {
 			for _, part := range cand.Content.Parts {
@@ -174,6 +207,12 @@ func (s *LLMService) runGenerate(ctx context.Context, lctx *llm.Context) error {
 					pendingCalls = append(pendingCalls, *part.FunctionCall)
 				}
 				if part.Text == "" {
+					continue
+				}
+				if part.Thought {
+					if err := s.PushFrame(ctx, frames.NewLLMThoughtFrame(part.Text), pipeline.Downstream); err != nil {
+						return err
+					}
 					continue
 				}
 				if !gotFirst {
