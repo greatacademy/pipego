@@ -7,7 +7,7 @@
 | 文档 | 内容 |
 | :--- | :--- |
 | [docs/architecture.zh-CN.md](docs/architecture.zh-CN.md) | 定位与原则、可行性分析、Go + Rust 混用架构、技术选型、目录结构、依赖规则与路线图 |
-| [docs/parity.zh-CN.md](docs/parity.zh-CN.md) | Pipecat → PipeGo 功能与测试对照矩阵、摒弃的历史遗留项 |
+| [docs/parity.zh-CN.md](docs/parity.zh-CN.md) | Pipecat → PipeGo 功能与测试对照矩阵 |
 
 ## 项目概览
 
@@ -37,7 +37,7 @@ pnpm nx show projects                                 # 列出自动推断的项
   GOWORK=off go mod tidy
   ```
 - 新增模块：创建目录 → `go mod init github.com/greatacademy/pipego/<dir>` → 设置 `go 1.27.2` → 加入 `go.work`。Nx 会从 `go.mod` 自动推断项目。
-- [docs/architecture.zh-CN.md §5](docs/architecture.zh-CN.md#5-仓库目录结构与依赖方向) 中的依赖方向由 `.golangci.yml` 中的 `depguard` 强制。
+- [docs/architecture.zh-CN.md §4](docs/architecture.zh-CN.md#4-仓库目录结构与依赖方向) 中的依赖方向由 `.golangci.yml` 中的 `depguard` 强制。
 
 ### 第三方依赖与零 CGO
 - **Go 侧零 CGO**：所有 Go 模块均以 `CGO_ENABLED=0` 构建。原生音频 DSP 与轻量 ML 推理放在 Rust 中，经 `wazero`（内嵌 WASM）、`purego`（动态 `cdylib`）或 Sidecar 接入。
@@ -59,7 +59,7 @@ pnpm nx show projects                                 # 列出自动推断的项
 
 ## 文档
 - `docs/` 下文档以英文为主（`x.md`），并附简体中文参照（`x.zh-CN.md`），两者均以语言切换行开头，在同一提交中同步更新。
-- 每移植一项 Pipecat 功能或测试用例，同步更新 [docs/parity.md](docs/parity.md) 与 [docs/parity.zh-CN.md](docs/parity.zh-CN.md)；不保留 Pipecat 历史废弃 API 兼容。
+- 每移植一项 Pipecat 功能或测试用例，同步更新 [docs/parity.md](docs/parity.md) 与 [docs/parity.zh-CN.md](docs/parity.zh-CN.md)。
 
 ## 提交
 - 使用 Conventional Commits（`feat(frames): ...`、`fix(pipeline): ...`、`docs: ...`）；每次提交只包含一个逻辑变更。

@@ -7,7 +7,7 @@ This file is the working guide for AI coding agents and contributors in the Pipe
 | Document | Contents |
 | :--- | :--- |
 | [docs/architecture.md](docs/architecture.md) | Positioning, feasibility, Go + Rust hybrid architecture, tech stack, repo layout, dependency rules, roadmap |
-| [docs/parity.md](docs/parity.md) | Pipecat → PipeGo feature and test parity matrix, excluded legacy items |
+| [docs/parity.md](docs/parity.md) | Pipecat → PipeGo feature and test parity matrix |
 
 ## Project Overview
 
@@ -37,7 +37,7 @@ Every Go module works standalone without Nx: `cd libs/frames && go test -race ./
   GOWORK=off go mod tidy
   ```
 - Adding a module: create directory → `go mod init github.com/greatacademy/pipego/<dir>` → set `go 1.27.2` → add to `go.work`. Nx infers the project automatically from `go.mod`.
-- Dependency direction in [docs/architecture.md §5](docs/architecture.md#5-repository-layout--dependency-direction) is enforced by `depguard` in `.golangci.yml`.
+- Dependency direction in [docs/architecture.md §4](docs/architecture.md#4-repository-layout--dependency-direction) is enforced by `depguard` in `.golangci.yml`.
 
 ### Third-Party Dependencies & Zero CGO
 - **No CGO in Go**: all Go modules build with `CGO_ENABLED=0`. Native DSP and lightweight ML inference live in Rust via `wazero` (embedded WASM), `purego` (dynamic `cdylib`), or sidecar processes.
@@ -59,7 +59,7 @@ Every Go module works standalone without Nx: `cd libs/frames && go test -race ./
 
 ## Documentation
 - Documentation under `docs/` is written in English first (`x.md`), accompanied by a Simplified Chinese reference (`x.zh-CN.md`), both starting with a language-switcher line. Update both in the same commit.
-- Update [docs/parity.md](docs/parity.md) and [docs/parity.zh-CN.md](docs/parity.zh-CN.md) whenever a Pipecat feature or test suite is ported; discard deprecated Pipecat APIs rather than preserving legacy compatibility.
+- Update [docs/parity.md](docs/parity.md) and [docs/parity.zh-CN.md](docs/parity.zh-CN.md) whenever a Pipecat feature or test suite is ported.
 
 ## Commits
 - Use Conventional Commits (`feat(frames): ...`, `fix(pipeline): ...`, `docs: ...`); one logical change per commit.
