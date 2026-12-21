@@ -20,9 +20,10 @@ require (
 )
 
 require (
-	github.com/coder/websocket v1.8.14 // indirect
+	github.com/coder/websocket v1.8.17 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/greatacademy/pipego/libs/bus v0.0.0 // indirect
+	github.com/greatacademy/pipego/libs/proto v0.0.0 // indirect
 	github.com/pion/datachannel v1.5.10 // indirect
 	github.com/pion/dtls/v3 v3.0.7 // indirect
 	github.com/pion/ice/v4 v4.0.10 // indirect
@@ -44,9 +45,10 @@ require (
 	go.opentelemetry.io/otel v1.35.0 // indirect
 	go.opentelemetry.io/otel/metric v1.35.0 // indirect
 	go.opentelemetry.io/otel/trace v1.35.0 // indirect
-	golang.org/x/crypto v0.33.0 // indirect
-	golang.org/x/net v0.35.0 // indirect
+	golang.org/x/crypto v0.37.0 // indirect
+	golang.org/x/net v0.39.0 // indirect
 	golang.org/x/sys v0.44.0 // indirect
+	google.golang.org/protobuf v1.36.11 // indirect
 )
 
 replace (
@@ -66,3 +68,5 @@ replace (
 	github.com/greatacademy/pipego/libs/turns => ../../libs/turns
 	github.com/greatacademy/pipego/libs/worker => ../../libs/worker
 )
+
+replace github.com/greatacademy/pipego/libs/proto => ../../libs/proto
