@@ -1,0 +1,24 @@
+# dependencies
+node_modules/
+
+# Nx
+.nx/cache/
+.nx/workspace-data/
+
+# build outputs
+dist/
+/bin/
+target/
+*.test
+*.out
+coverage/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# local env & test outputs
+.env.local
+test-results/

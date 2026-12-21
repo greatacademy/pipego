@@ -1,0 +1,86 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: standard
+  enable:
+    - depguard
+    - errorlint
+    - exhaustive
+    - misspell
+    - nolintlint
+    - unconvert
+    - usestdlibvars
+  settings:
+    depguard:
+      # Enforces the dependency direction in docs/architecture.md §5.
+      # When both allow and deny match, the longer (more specific) pattern wins.
+      rules:
+        libs-core-no-upper:
+          files:
+            - "**/libs/**"
+            - "!**/libs/transports/**"
+            - "!**/libs/providers/**"
+          deny:
+            - pkg: github.com/greatacademy/pipego/apps
+              desc: "libs must not import apps"
+            - pkg: github.com/greatacademy/pipego/libs/transports
+              desc: "core libs must not import libs/transports"
+            - pkg: github.com/greatacademy/pipego/libs/providers
+              desc: "core libs must not import libs/providers"
+            - pkg: github.com/greatacademy/pipego/examples
+              desc: "libs must not import examples"
+        frames-bottom:
+          list-mode: lax
+          files: ["**/libs/frames/**"]
+          deny:
+            - pkg: github.com/greatacademy/pipego
+              desc: "libs/frames is the bottom library and may only depend on libs/proto"
+          allow:
+            - "$gostd"
+            - github.com/greatacademy/pipego/libs/frames
+            - github.com/greatacademy/pipego/libs/proto
+        transports:
+          list-mode: lax
+          files: ["**/libs/transports/**"]
+          deny:
+            - pkg: github.com/greatacademy/pipego/apps
+              desc: "transports must not import apps"
+            - pkg: github.com/greatacademy/pipego/libs/providers
+              desc: "transports must not import providers"
+            - pkg: github.com/greatacademy/pipego/examples
+              desc: "transports must not import examples"
+        providers:
+          list-mode: lax
+          files: ["**/libs/providers/**"]
+          deny:
+            - pkg: github.com/greatacademy/pipego/apps
+              desc: "providers must not import apps"
+            - pkg: github.com/greatacademy/pipego/libs/transports
+              desc: "providers must not import transports"
+            - pkg: github.com/greatacademy/pipego/examples
+              desc: "providers must not import examples"
+        otel-sdk:
+          files: ["**/libs/**", "!$test"]
+          deny:
+            - pkg: go.opentelemetry.io/otel/sdk
+              desc: "libraries use the OpenTelemetry API only; apps install the SDK"
+            - pkg: go.opentelemetry.io/otel/exporters
+              desc: "libraries use the OpenTelemetry API only; apps configure exporters"
+            - pkg: go.opentelemetry.io/contrib/exporters
+              desc: "libraries use the OpenTelemetry API only; apps configure exporters"
+  exclusions:
+    generated: strict
+    presets:
+      - std-error-handling
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/greatacademy/pipego
