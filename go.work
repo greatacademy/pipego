@@ -3,9 +3,11 @@ go 1.27.2
 use (
 	./libs/audio
 	./libs/bus
+	./libs/dsp/go
 	./libs/frames
 	./libs/llm
 	./libs/pipeline
+	./libs/providers/openai
 	./libs/rtvi
 	./libs/transports/webrtc
 	./libs/transports/websocket
