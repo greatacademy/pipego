@@ -36,15 +36,21 @@ func WithTurnAnalyzer(analyzer TurnAnalyzer) ControllerOption {
 	return func(c *TurnController) { c.analyzer = analyzer }
 }
 
-// TurnController monitors InputAudioRawFrames using a VADController and optional
-// TurnAnalyzer, emitting UserStartedSpeakingFrame, InterruptionFrame, and
-// UserStoppedSpeakingFrame.
+// WithMuteStrategies attaches one or more MuteStrategies evaluated on incoming frames.
+func WithMuteStrategies(strategies ...MuteStrategy) ControllerOption {
+	return func(c *TurnController) { c.muteStrategies = append(c.muteStrategies, strategies...) }
+}
+
+// TurnController monitors InputAudioRawFrames using a VADController, optional
+// MuteStrategies, and optional TurnAnalyzer, emitting UserStartedSpeakingFrame,
+// InterruptionFrame, and UserStoppedSpeakingFrame.
 type TurnController struct {
 	*pipeline.BaseProcessor
 
 	mu                 sync.Mutex
 	vad                *audio.VADController
 	analyzer           TurnAnalyzer
+	muteStrategies     []MuteStrategy
 	allowInterruptions bool
 	userSpeaking       bool
 }
@@ -67,12 +73,23 @@ func (tc *TurnController) handleFrame(ctx context.Context, frame frames.Frame, d
 		return tc.PushFrame(ctx, frame, dir)
 	}
 
+	// Evaluate mute strategies first so they observe lifecycle frames (e.g. BotStoppedSpeaking, FunctionCall).
+	muted := false
+	for _, ms := range tc.muteStrategies {
+		if ms.ShouldMute(frame) {
+			muted = true
+		}
+	}
+
 	switch f := frame.(type) {
 	case *frames.StartFrame:
 		tc.mu.Lock()
 		tc.allowInterruptions = f.AllowInterruptions
 		tc.mu.Unlock()
 	case *frames.InputAudioRawFrame:
+		if muted {
+			return nil
+		}
 		if err := tc.processAudio(ctx, f); err != nil {
 			return err
 		}
