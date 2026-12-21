@@ -24,6 +24,47 @@ type JSONSerializer struct {
 	SampleRate int
 }
 
+// RTVISerializer transmits TransportMessageFrames directly as raw RTVI JSON text
+// frames and raw PCM16 audio as binary WebSocket frames (wire-compatible with
+// Pipecat RTVI WebSocket clients and `pipego eval --bot-url`).
+type RTVISerializer struct {
+	SampleRate int
+}
+
+// Serialize encodes TransportMessageFrames as raw JSON and output audio as binary PCM16.
+func (s RTVISerializer) Serialize(frame frames.Frame) ([]byte, bool, bool, error) {
+	switch f := frame.(type) {
+	case *frames.TransportMessageFrame:
+		b, err := json.Marshal(f.Message)
+		return b, false, true, err
+	case *frames.TransportMessageUrgentFrame:
+		b, err := json.Marshal(f.Message)
+		return b, false, true, err
+	case *frames.OutputAudioRawFrame:
+		return f.Audio, true, true, nil
+	case *frames.TTSAudioRawFrame:
+		return f.Audio, true, true, nil
+	default:
+		return nil, false, false, nil
+	}
+}
+
+// Deserialize decodes binary PCM16 audio frames or raw JSON RTVI messages.
+func (s RTVISerializer) Deserialize(payload []byte, binary bool) (frames.Frame, error) {
+	sr := s.SampleRate
+	if sr <= 0 {
+		sr = 16000
+	}
+	if binary {
+		cp := make([]byte, len(payload))
+		copy(cp, payload)
+		return frames.NewInputAudioRawFrame(cp, sr, 1), nil
+	}
+	cp := make([]byte, len(payload))
+	copy(cp, payload)
+	return frames.NewTransportMessageFrame(cp), nil
+}
+
 type jsonWire struct {
 	Type       string `json:"type"`
 	AudioB64   string `json:"audio,omitempty"`

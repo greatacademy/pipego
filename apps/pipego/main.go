@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/spf13/cobra"
 
@@ -40,14 +41,7 @@ func newRootCmd() *cobra.Command {
 		Use:   "eval-smoke",
 		Short: "Run a built-in self-test behavioral evaluation scenario",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			echoBot := pipeline.FuncProcessor("EchoBot", func(ctx context.Context, bp *pipeline.BaseProcessor, f frames.Frame, dir pipeline.Direction) error {
-				if tf, ok := f.(*frames.TranscriptionFrame); ok && dir == pipeline.Downstream {
-					_ = bp.PushFrame(ctx, frames.NewLLMFullResponseStartFrame(), pipeline.Downstream)
-					_ = bp.PushFrame(ctx, frames.NewLLMTextFrame("Ack: "+strings.TrimSpace(tf.Text)), pipeline.Downstream)
-					return bp.PushFrame(ctx, frames.NewLLMFullResponseEndFrame(), pipeline.Downstream)
-				}
-				return bp.PushFrame(ctx, f, dir)
-			})
+			echoBot := newEchoBotProcessor()
 			report, err := eval.RunScenario(cmd.Context(), eval.Scenario{
 				Name: "smoke",
 				Turns: []eval.Turn{{
@@ -64,38 +58,99 @@ func newRootCmd() *cobra.Command {
 		},
 	})
 
-	root.AddCommand(&cobra.Command{
+	root.AddCommand(newEvalCmd())
+	root.AddCommand(newSmartTurnCmd())
+	root.AddCommand(newServeCmd())
+	root.AddCommand(newInitCmd())
+
+	return root
+}
+
+func newEchoBotProcessor() pipeline.Processor {
+	return pipeline.FuncProcessor("EchoBot", func(ctx context.Context, bp *pipeline.BaseProcessor, f frames.Frame, dir pipeline.Direction) error {
+		if tf, ok := f.(*frames.TranscriptionFrame); ok && dir == pipeline.Downstream {
+			_ = bp.PushFrame(ctx, frames.NewLLMFullResponseStartFrame(), pipeline.Downstream)
+			_ = bp.PushFrame(ctx, frames.NewLLMTextFrame("Ack: "+strings.TrimSpace(tf.Text)), pipeline.Downstream)
+			return bp.PushFrame(ctx, frames.NewLLMFullResponseEndFrame(), pipeline.Downstream)
+		}
+		return bp.PushFrame(ctx, f, dir)
+	})
+}
+
+func newEvalCmd() *cobra.Command {
+	var botURL string
+	var concurrency int
+	var outFile string
+
+	cmd := &cobra.Command{
 		Use:   "eval [scenario.yaml]",
-		Short: "Run behavioral evaluation scenarios from a YAML file against an echo bot",
+		Short: "Run behavioral evaluation scenarios locally or against a remote RTVI WebSocket bot",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			scenarios, err := eval.LoadScenariosFile(args[0])
 			if err != nil {
 				return err
 			}
-			echoBot := pipeline.FuncProcessor("EchoBot", func(ctx context.Context, bp *pipeline.BaseProcessor, f frames.Frame, dir pipeline.Direction) error {
-				if tf, ok := f.(*frames.TranscriptionFrame); ok && dir == pipeline.Downstream {
-					_ = bp.PushFrame(ctx, frames.NewLLMFullResponseStartFrame(), pipeline.Downstream)
-					_ = bp.PushFrame(ctx, frames.NewLLMTextFrame("Ack: "+strings.TrimSpace(tf.Text)), pipeline.Downstream)
-					return bp.PushFrame(ctx, frames.NewLLMFullResponseEndFrame(), pipeline.Downstream)
-				}
-				return bp.PushFrame(ctx, f, dir)
-			})
+			if concurrency <= 0 {
+				concurrency = 4
+			}
+
 			var reports []*eval.Report
-			for _, sc := range scenarios {
-				rep, err := eval.RunScenario(cmd.Context(), sc, echoBot)
+			if botURL != "" {
+				reports = make([]*eval.Report, len(scenarios))
+				errs := make([]error, len(scenarios))
+				sem := make(chan struct{}, concurrency)
+				var wg sync.WaitGroup
+				for i, sc := range scenarios {
+					wg.Add(1)
+					go func(idx int, scenario eval.Scenario) {
+						defer wg.Done()
+						sem <- struct{}{}
+						defer func() { <-sem }()
+						reports[idx], errs[idx] = eval.RunRemoteWebSocketScenario(cmd.Context(), botURL, scenario)
+					}(i, sc)
+				}
+				wg.Wait()
+				for _, rerr := range errs {
+					if rerr != nil {
+						return rerr
+					}
+				}
+			} else {
+				sr, err := eval.RunSuite(cmd.Context(), scenarios, concurrency, func(_ eval.Scenario) []pipeline.Processor {
+					return []pipeline.Processor{newEchoBotProcessor()}
+				})
 				if err != nil {
 					return err
 				}
-				reports = append(reports, rep)
+				reports = sr.Reports
 			}
-			return eval.WriteJSONL(cmd.OutOrStdout(), reports)
+
+			w := cmd.OutOrStdout()
+			if outFile != "" {
+				f, err := os.Create(outFile)
+				if err != nil {
+					return err
+				}
+				defer func() { _ = f.Close() }()
+				w = f
+			}
+			if err := eval.WriteJSONL(w, reports); err != nil {
+				return err
+			}
+			for _, r := range reports {
+				if r != nil && !r.Passed {
+					return fmt.Errorf("scenario %q failed", r.Scenario)
+				}
+			}
+			return nil
 		},
-	})
+	}
 
-	root.AddCommand(newSmartTurnCmd())
-
-	return root
+	cmd.Flags().StringVar(&botURL, "bot-url", "", "Remote RTVI WebSocket bot URL (e.g. ws://localhost:7860/ws)")
+	cmd.Flags().IntVarP(&concurrency, "concurrency", "j", 4, "Maximum concurrent scenarios")
+	cmd.Flags().StringVarP(&outFile, "output", "o", "", "Write JSONL report to file instead of stdout")
+	return cmd
 }
 
 func newSmartTurnCmd() *cobra.Command {
