@@ -2,7 +2,12 @@ go 1.27.2
 
 use (
 	./apps/pipego
+	./examples/expressive-tts
+	./examples/flows-bot
+	./examples/function-calling
 	./examples/multi-worker
+	./examples/telephony-twilio
+	./examples/vision-multimodal
 	./examples/voice-bot
 	./libs/audio
 	./libs/bus

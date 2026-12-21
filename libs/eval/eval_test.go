@@ -141,3 +141,53 @@ func TestJudgeHookAndRemoteWebSocketScenario(t *testing.T) {
 		t.Fatalf("expected remote scenario to pass, got %+v", report)
 	}
 }
+
+// source: tests/test_evals_suite.py, tests/test_evals_conversation.py
+func TestRunSuiteAndConversationRecorder(t *testing.T) {
+	scenarios := []eval.Scenario{
+		{Name: "s1", Turns: []eval.Turn{{UserText: "alpha", Assertions: []eval.Assertion{{Contains: "ALPHA"}}}}},
+		{Name: "s2", Turns: []eval.Turn{{UserText: "beta", Assertions: []eval.Assertion{{Contains: "BETA"}}}}},
+	}
+	sr, err := eval.RunSuite(t.Context(), scenarios, 2, func(_ eval.Scenario) []pipeline.Processor {
+		return []pipeline.Processor{
+			pipeline.FuncProcessor("Echo", func(ctx context.Context, bp *pipeline.BaseProcessor, f frames.Frame, dir pipeline.Direction) error {
+				if tf, ok := f.(*frames.TranscriptionFrame); ok && dir == pipeline.Downstream {
+					_ = bp.PushFrame(ctx, frames.NewLLMFullResponseStartFrame(), pipeline.Downstream)
+					_ = bp.PushFrame(ctx, frames.NewLLMTextFrame(strings.ToUpper(tf.Text)), pipeline.Downstream)
+					return bp.PushFrame(ctx, frames.NewLLMFullResponseEndFrame(), pipeline.Downstream)
+				}
+				return bp.PushFrame(ctx, f, dir)
+			}),
+		}
+	})
+	if err != nil {
+		t.Fatalf("RunSuite: %v", err)
+	}
+	if sr.Total != 2 || sr.Passed != 2 || sr.Failed != 0 {
+		t.Fatalf("unexpected suite report: %+v", sr)
+	}
+
+	rec := eval.NewConversationRecorder()
+	p := pipeline.New(pipeline.FuncProcessor("Bot", func(ctx context.Context, bp *pipeline.BaseProcessor, f frames.Frame, dir pipeline.Direction) error {
+		if tf, ok := f.(*frames.TranscriptionFrame); ok && dir == pipeline.Downstream {
+			_ = bp.PushFrame(ctx, frames.NewLLMFullResponseStartFrame(), pipeline.Downstream)
+			_ = bp.PushFrame(ctx, frames.NewLLMTextFrame("Reply: "+tf.Text), pipeline.Downstream)
+			return bp.PushFrame(ctx, frames.NewLLMFullResponseEndFrame(), pipeline.Downstream)
+		}
+		return bp.PushFrame(ctx, f, dir)
+	}))
+	p.SetObservers([]pipeline.Observer{rec})
+	if err := p.Start(t.Context()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	_ = p.QueueFrame(t.Context(), frames.NewStartFrame(), pipeline.Downstream)
+	_ = p.QueueFrame(t.Context(), frames.NewTranscriptionFrame("hello", "u1", "en"), pipeline.Downstream)
+	_ = p.QueueFrame(t.Context(), frames.NewEndFrame(), pipeline.Downstream)
+	<-p.Done()
+	_ = p.Stop(context.Background())
+
+	entries := rec.Entries()
+	if len(entries) != 2 || entries[0].Role != "user" || entries[1].Role != "assistant" {
+		t.Fatalf("unexpected conversation entries: %+v", entries)
+	}
+}
