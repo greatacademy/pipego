@@ -59,6 +59,35 @@ func newRootCmd() *cobra.Command {
 		},
 	})
 
+	root.AddCommand(&cobra.Command{
+		Use:   "eval [scenario.yaml]",
+		Short: "Run behavioral evaluation scenarios from a YAML file against an echo bot",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			scenarios, err := eval.LoadScenariosFile(args[0])
+			if err != nil {
+				return err
+			}
+			echoBot := pipeline.FuncProcessor("EchoBot", func(ctx context.Context, bp *pipeline.BaseProcessor, f frames.Frame, dir pipeline.Direction) error {
+				if tf, ok := f.(*frames.TranscriptionFrame); ok && dir == pipeline.Downstream {
+					_ = bp.PushFrame(ctx, frames.NewLLMFullResponseStartFrame(), pipeline.Downstream)
+					_ = bp.PushFrame(ctx, frames.NewLLMTextFrame("Ack: "+strings.TrimSpace(tf.Text)), pipeline.Downstream)
+					return bp.PushFrame(ctx, frames.NewLLMFullResponseEndFrame(), pipeline.Downstream)
+				}
+				return bp.PushFrame(ctx, f, dir)
+			})
+			var reports []*eval.Report
+			for _, sc := range scenarios {
+				rep, err := eval.RunScenario(cmd.Context(), sc, echoBot)
+				if err != nil {
+					return err
+				}
+				reports = append(reports, rep)
+			}
+			return eval.WriteJSONL(cmd.OutOrStdout(), reports)
+		},
+	})
+
 	return root
 }
 

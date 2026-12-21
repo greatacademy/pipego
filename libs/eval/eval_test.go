@@ -1,6 +1,7 @@
 package eval_test
 
 import (
+	"bytes"
 	"context"
 	"strings"
 	"testing"
@@ -44,5 +45,31 @@ func TestRunScenarioPassesAndFailsAssertions(t *testing.T) {
 		if !report.Passed {
 			t.Fatalf("expected scenario to pass, got = %+v", report)
 		}
+
+		var jsonl bytes.Buffer
+		if err := eval.WriteJSONL(&jsonl, []*eval.Report{report}); err != nil {
+			t.Fatalf("WriteJSONL: %v", err)
+		}
+		if !strings.Contains(jsonl.String(), `"greeting-check"`) {
+			t.Fatalf("unexpected JSONL output: %s", jsonl.String())
+		}
 	})
+}
+
+func TestParseScenariosYAML(t *testing.T) {
+	raw := []byte(`
+scenarios:
+  - name: order-status
+    turns:
+      - user_text: "Where is my package?"
+        assertions:
+          - contains: "order"
+`)
+	scenarios, err := eval.ParseScenariosYAML(raw)
+	if err != nil {
+		t.Fatalf("ParseScenariosYAML: %v", err)
+	}
+	if len(scenarios) != 1 || scenarios[0].Name != "order-status" || len(scenarios[0].Turns) != 1 {
+		t.Fatalf("unexpected parsed scenarios: %+v", scenarios)
+	}
 }

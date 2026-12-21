@@ -14,24 +14,24 @@ import (
 
 // Assertion checks a single behavioral expectation against a bot turn's output.
 type Assertion struct {
-	Contains     string             `json:"contains,omitempty"`
-	NotContains  string             `json:"not_contains,omitempty"`
-	MatchRegex   string             `json:"match_regex,omitempty"`
-	MaxLatencyMs int64              `json:"max_latency_ms,omitempty"`
-	Custom       func(string) error `json:"-"`
+	Contains     string             `json:"contains,omitempty" yaml:"contains,omitempty"`
+	NotContains  string             `json:"not_contains,omitempty" yaml:"not_contains,omitempty"`
+	MatchRegex   string             `json:"match_regex,omitempty" yaml:"match_regex,omitempty"`
+	MaxLatencyMs int64              `json:"max_latency_ms,omitempty" yaml:"max_latency_ms,omitempty"`
+	Custom       func(string) error `json:"-" yaml:"-"`
 }
 
 // Turn represents one scripted user utterance and its expected assertions.
 type Turn struct {
-	UserText   string        `json:"user_text"`
-	Timeout    time.Duration `json:"timeout,omitempty"`
-	Assertions []Assertion   `json:"assertions,omitempty"`
+	UserText   string        `json:"user_text" yaml:"user_text"`
+	Timeout    time.Duration `json:"timeout,omitempty" yaml:"timeout,omitempty"`
+	Assertions []Assertion   `json:"assertions,omitempty" yaml:"assertions,omitempty"`
 }
 
 // Scenario defines a multi-turn behavioral evaluation test.
 type Scenario struct {
-	Name  string `json:"name"`
-	Turns []Turn `json:"turns"`
+	Name  string `json:"name" yaml:"name"`
+	Turns []Turn `json:"turns" yaml:"turns"`
 }
 
 // TurnResult records the bot's actual reply, latency, and assertion outcomes.
