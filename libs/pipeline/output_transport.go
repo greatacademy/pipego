@@ -16,6 +16,7 @@ type OutputTransportConfig struct {
 	ChunkDuration time.Duration
 	StopThreshold time.Duration
 	WriteAudio    func(ctx context.Context, pcm []byte, sampleRate, numChannels int) error
+	WriteVideo    func(ctx context.Context, img *frames.OutputImageRawFrame) error
 }
 
 // BaseOutputTransport buffers outbound PCM16 audio frames, paces them at real-time
@@ -99,6 +100,23 @@ func (ot *BaseOutputTransport) handleFrame(ctx context.Context, frame frames.Fra
 		return ot.PushFrame(ctx, frame, dir)
 	case *frames.TTSAudioRawFrame:
 		ot.enqueueAudio(f.Audio)
+		return ot.PushFrame(ctx, frame, dir)
+	case *frames.OutputImageRawFrame:
+		if ot.cfg.WriteVideo != nil {
+			if err := ot.cfg.WriteVideo(ctx, f); err != nil {
+				_ = ot.PushError(ctx, "output transport video write failed", err, false)
+			}
+		}
+		return ot.PushFrame(ctx, frame, dir)
+	case *frames.SpriteFrame:
+		if ot.cfg.WriteVideo != nil {
+			for _, img := range f.Images {
+				if err := ot.cfg.WriteVideo(ctx, img); err != nil {
+					_ = ot.PushError(ctx, "output transport sprite write failed", err, false)
+					break
+				}
+			}
+		}
 		return ot.PushFrame(ctx, frame, dir)
 	default:
 		return ot.PushFrame(ctx, frame, dir)

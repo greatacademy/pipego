@@ -268,6 +268,38 @@ func NewOutputImageRawFrame(image []byte, width, height int, format string) *Out
 	}
 }
 
+// SpriteFrame carries an animated sequence of OutputImageRawFrames.
+type SpriteFrame struct {
+	Base
+	Images []*OutputImageRawFrame
+}
+
+// NewSpriteFrame creates a SpriteFrame.
+func NewSpriteFrame(images []*OutputImageRawFrame) *SpriteFrame {
+	return &SpriteFrame{
+		Base:   NewBase("SpriteFrame", true),
+		Images: images,
+	}
+}
+
+func (*SpriteFrame) isDataFrame() {}
+
+// LLMThoughtFrame carries a streamed reasoning/thinking token emitted by a reasoning LLM.
+type LLMThoughtFrame struct {
+	TextFrame
+}
+
+// NewLLMThoughtFrame creates an LLMThoughtFrame.
+func NewLLMThoughtFrame(text string) *LLMThoughtFrame {
+	return &LLMThoughtFrame{
+		TextFrame: TextFrame{
+			Base:    NewBase("LLMThoughtFrame", true),
+			Text:    text,
+			SkipTTS: true,
+		},
+	}
+}
+
 // DTMFOutputFrame instructs a transport to emit a DTMF tone.
 type DTMFOutputFrame struct {
 	Base
