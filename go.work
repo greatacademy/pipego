@@ -7,6 +7,11 @@ use (
 	./libs/frames
 	./libs/llm
 	./libs/pipeline
+	./libs/providers/anthropic
+	./libs/providers/cartesia
+	./libs/providers/deepgram
+	./libs/providers/elevenlabs
+	./libs/providers/google
 	./libs/providers/openai
 	./libs/rtvi
 	./libs/transports/webrtc
