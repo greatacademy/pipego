@@ -233,8 +233,19 @@ func NewServiceSwitcher(services ...Processor) *ServiceSwitcher {
 		services: make(map[string]Processor, len(services)),
 	}
 	ss.BaseProcessor = NewBaseProcessor("ServiceSwitcher", ss.handleFrame)
+	var endMu sync.Mutex
+	endCount := 0
 	ss.outBridge = NewBaseProcessor("ServiceSwitcherOut", func(ctx context.Context, f frames.Frame, dir Direction) error {
 		if dir == Downstream {
+			if _, isEnd := f.(*frames.EndFrame); isEnd {
+				endMu.Lock()
+				endCount++
+				doneAll := endCount >= len(ss.services)
+				endMu.Unlock()
+				if !doneAll {
+					return nil
+				}
+			}
 			return ss.PushFrame(ctx, f, Downstream)
 		}
 		return ss.PushFrame(ctx, f, Upstream)
