@@ -1,0 +1,15 @@
+module github.com/greatacademy/pipego/libs/turns
+
+go 1.27.2
+
+require (
+	github.com/greatacademy/pipego/libs/audio v0.0.0
+	github.com/greatacademy/pipego/libs/frames v0.0.0
+	github.com/greatacademy/pipego/libs/pipeline v0.0.0
+)
+
+replace (
+	github.com/greatacademy/pipego/libs/audio => ../audio
+	github.com/greatacademy/pipego/libs/frames => ../frames
+	github.com/greatacademy/pipego/libs/pipeline => ../pipeline
+)
