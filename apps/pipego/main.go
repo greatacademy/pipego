@@ -61,6 +61,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newEvalCmd())
 	root.AddCommand(newSmartTurnCmd())
 	root.AddCommand(newServeCmd())
+	root.AddCommand(newRunCmd())
 	root.AddCommand(newInitCmd())
 
 	return root

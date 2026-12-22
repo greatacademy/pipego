@@ -12,9 +12,12 @@ use (
 	./libs/audio
 	./libs/bus
 	./libs/bus/nats
+	./libs/bus/pgmq
 	./libs/bus/valkey
+	./libs/classifiers
 	./libs/dsp/go
 	./libs/eval
+	./libs/expressive
 	./libs/flows
 	./libs/frames
 	./libs/llm
@@ -23,6 +26,7 @@ use (
 	./libs/proto
 	./libs/providers/anthropic
 	./libs/providers/assemblyai
+	./libs/providers/aws
 	./libs/providers/azure
 	./libs/providers/cartesia
 	./libs/providers/deepgram
@@ -30,14 +34,19 @@ use (
 	./libs/providers/google
 	./libs/providers/openai
 	./libs/providers/openaicompat
+	./libs/providers/speechextra
 	./libs/rtvi
 	./libs/smartturn/go
 	./libs/text/go
+	./libs/transports/avatar
+	./libs/transports/daily
 	./libs/transports/livekit
 	./libs/transports/local
+	./libs/transports/moq
 	./libs/transports/sip
 	./libs/transports/webrtc
 	./libs/transports/websocket
+	./libs/transports/whatsapp
 	./libs/turns
 	./libs/worker
 )

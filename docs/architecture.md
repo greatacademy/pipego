@@ -12,21 +12,21 @@
 
 ### 1.1 Goals
 * **Production-grade real-time concurrency**: Support hundreds to thousands of concurrent full-duplex audio/video sessions per node with predictable P99 latency, minimal GC jitter, and zero GIL contention.
-* **Complete core framework parity**: Implement every modern real-time voice/multimodal subsystem—frames, bidirectional priority pipelines, filters, service switchers, observers, workers, bus, registry, job RPC, audio DSP/mixing/recording/DTMF, turn strategies/muting/idle control, structured conversation flows, streaming text/expressive parsing, RTVI, behavioral evals, and CLI/runner.
+* **Complete core framework parity**: Implement every modern real-time voice/multimodal subsystem—frames, bidirectional priority pipelines, clocks, producer/consumer side-channels, video samplers, predictive delegation, voicemail gating, security guards, filters, service switchers, observers, workers, bus (Local/NATS/Valkey/PGMQ + UI channels), registry, job RPC, audio DSP/codecs/mixing/S3 recording/DTMF, classifiers, expressive perception & tone tagging, turn strategies/muting/idle/eager speculation, structured conversation flows, streaming text/13 TTS transforms, RTVI v1.0, autonomous persona & audio evals, and CLI/runner.
 * **Go-first SDK ergonomics**: Idiomatic Go APIs using interfaces, functional options, `context.Context`, and generics.
 * **Modular, zero-bloat consumption**: Every core library, transport, and AI provider is an independent Go module in `go.work`. Users import only the transports and providers they need.
-* **Zero-CGO core (`CGO_ENABLED=0`)**: All Go modules, network transports, and cloud providers compile cleanly with `CGO_ENABLED=0`. Native DSP and lightweight ML inference live in Rust via embedded WASM (`wazero`), `purego`, or sidecar processes.
-* **Contract-first interoperability**: Protobuf (`edition = "2023"`) + `buf` + Connect for cross-worker bus envelopes, Job RPC, and control surfaces; full RTVI protocol support for web/mobile clients.
-* **Deterministic concurrency testing**: First-class `go test -race` and `testing/synctest` coverage across all core runtime behaviors, porting upstream test suites alongside PipeGo-specific concurrency tests.
+* **Zero-CGO core (`CGO_ENABLED=0`)**: All Go modules, network transports, and cloud providers compile cleanly with `CGO_ENABLED=0`. Native DSP, Opus wideband audio, and SmartTurn v3.2 ML inference execute with zero CGO via embedded WASM (`wazero`), pure-Go quantized ONNX runners, or `ebitengine/purego` dynamic FFI.
+* **Contract-first interoperability**: Protobuf (`edition = "2023"`) + `buf` + Connect for cross-worker bus envelopes, Job RPC, and control surfaces; full RTVI v1.0 protocol support for web/mobile clients.
+* **Deterministic concurrency testing**: First-class `go test -race`, `SimulatedClock`, and `pipeline.Harness` coverage across all runtime behaviors.
 
 ### 1.2 Scope Boundaries
-* **Providers**: Implement a golden set of top-tier cloud providers (OpenAI, Anthropic, Google Gemini, Deepgram, Cartesia, ElevenLabs) plus clean extension interfaces; additional providers are added on demand as independent modules under `libs/providers/*`.
-* **Local heavy ML**: Large models (Whisper, Kokoro, Moondream, PyTorch/Transformers) run outside the Go runtime and connect over standard HTTP/gRPC/WebSocket APIs.
+* **Providers**: Complete first-party suite spanning OpenAI (Chat, Whisper STT, ImageGen, TTS, Realtime WS), Anthropic, Google (Gemini SSE + Gemini Live WS), AWS (SigV4 Bedrock Converse, Polly TTS, Transcribe STT), Deepgram, Cartesia, ElevenLabs, Azure (TTS + STT), AssemblyAI, extended speech vendors (`speechextra`: Gladia, Soniox, Speechmatics, Fish Audio, MiniMax, Rime), and 15 OpenAI-compatible presets (`openaicompat`).
+* **Local heavy ML**: Multi-billion-parameter local models (vLLM, Ollama, local Whisper servers) run outside the Go runtime and connect over standard HTTP/gRPC/WebSocket APIs.
 
 ### 1.3 Engineering Principles
-1. **Bottom-up core**: Build self-contained core libraries with `-race` and `synctest` coverage before higher layers.
+1. **Bottom-up core**: Build self-contained core libraries with `-race` coverage before higher layers.
 2. **No CGO in Go**: Keep `CGO_ENABLED=0` across every Go module.
-3. **Standalone modules**: Every module under `libs/` (including `libs/transports/` and `libs/providers/`), `apps/`, `tools/`, and `examples/` is independently testable via `go test -race ./...` without requiring Nx.
+3. **Standalone modules**: Every module under `libs/` (including `libs/transports/` and `libs/providers/`), `apps/`, `tools/`, and `examples/` is independently testable via `GOWORK=off go test -race ./...`.
 4. **Strict dependency direction**: Enforced by `depguard` in `.golangci.yml`. Core `libs/*` never import `libs/transports/*`, `libs/providers/*`, `apps/*`, or `examples/*`; transports and providers never import each other.
 5. **Observability as a first-class citizen**: Libraries use the OpenTelemetry API only (`libs/otel`) plus `log/slog`; applications wire SDKs and exporters.
 
@@ -37,30 +37,29 @@
 | Layer | Choice | Rationale |
 | :--- | :--- | :--- |
 | **Primary Language** | **Go 1.27** | `iter.Seq`, `log/slog`, `testing/synctest`, `testing.B.Loop`, modern `net/http` routing |
-| **Native Compute / DSP** | **Rust (Edition 2024)** | SIMD audio DSP, pure-Rust Silero VAD, Whisper Log-Mel, streaming text/expressive parsing |
+| **Native Compute / DSP** | **Rust (Edition 2024)** + **Pure-Go ONNX** | SIMD audio DSP, 8kHz + 16kHz Silero VAD v5, Whisper Log-Mel, QDQ ONNX SmartTurn v3.2 |
 | **WASM Runtime** | **`wazero`** (pure Go) | Zero-CGO execution of embedded Rust WASM modules with SIMD128 support |
-| **Dynamic FFI (Optional)** | **`ebitengine/purego`** | Optional zero-CGO loading of native `cdylib` modules (e.g., hardware-accelerated ONNX Runtime) |
-| **WebRTC** | **Pion WebRTC** (`pion/webrtc/v4`) | Pure Go, battle-tested, zero CGO |
-| **LiveKit / SIP** | **`livekit/server-sdk-go/v2`**, **`emiago/sipgo`**, **`pion/rtp`** | Native Go real-time rooms and SIP/RTP telephony |
-| **WebSocket** | **`coder/websocket`** | First-class `context.Context` and clean concurrent writes |
-| **Contracts & RPC** | **Protobuf (`edition = "2023"`) + `buf` + Connect** | Typed bus envelopes, Job RPC, and control APIs (`libs/proto`) |
-| **Distributed Bus** | In-process `AsyncQueueBus` (default); **NATS (Core + JetStream)** primary; **Valkey (`valkey-go`)** secondary | Pluggable behind `WorkerBus`; designed for K8s autoscaling and graceful draining |
-| **Observability** | **OpenTelemetry API** + `log/slog` | End-to-end voice pipeline latency, TTFB, turn tracking, and interruption metrics |
-| **CLI & Config** | **Cobra** + **koanf** + YAML scenarios | Flags, `PIPEGO_*` env vars, `pipego.toml`, and behavioral eval runner |
+| **Dynamic FFI (Optional)** | **`ebitengine/purego`** | Zero-CGO loading of `libopus` (48kHz Opus) and `libpipego_smartturn` (`ort` ONNX Runtime) |
+| **WebRTC / SRTP** | **Pion WebRTC v4** + **`pion/srtp/v3`** | Pure Go WebRTC (Opus/G.722/PCMA/PCMU + VP8 video + Trickle ICE) and SDES SRTP |
+| **LiveKit / SIP / Daily / MoQ / WhatsApp / Avatars** | **`livekit/server-sdk-go/v2`**, **`emiago/sipgo`**, **`pion/rtp`**, Daily, MoQ, Meta Graph, Tavus/HeyGen/LemonSlice | Native Go real-time rooms, SIP/SRTP Digest Auth telephony, QUIC media objects, WhatsApp Business Calling, and lip-synced video avatars |
+| **WebSocket** | **`coder/websocket`** | First-class `context.Context` and 8 telephony serializers (Twilio, Telnyx, Plivo, Vonage, Genesys, Exotel, Jambonz, Amazon Connect) |
+| **Contracts & RPC** | **Protobuf (`edition = "2023"`) + `buf` + Connect** | Typed bus envelopes, Job RPC, UI payloads, and control APIs (`libs/proto`) |
+| **Distributed Bus** | `AsyncQueueBus` (default); **NATS (Core + JetStream)**; **Valkey (`valkey-go`)**; **PostgreSQL PGMQ (`libs/bus/pgmq`)** | Pluggable behind `WorkerBus` with durable visibility timeouts, UI channels, and K8s graceful draining |
+| **Observability** | **OpenTelemetry API** + `log/slog` observers | Latency, TTFB, turn tracking, interruption metrics, and structured LLM/STT/Metrics/Debug log observers |
+| **CLI & Config** | **Cobra** + Layered YAML/TOML/JSON/`PIPEGO_*` loader | `pipego serve`, `pipego run`, `pipego eval`, `pipego smartturn`, `pipego init` |
 | **Toolchain & Monorepo** | **`mise` + `Nx` + `golangci-lint v2` (`depguard`)** | Reproducible tool versions, incremental `affected` CI, strict module boundaries |
 
 ---
 
 ## 3. Go + Rust Hybrid Architecture
 
-Go owns all concurrency, networking, pipeline orchestration, flows, transports, and cloud provider I/O. Rust is reserved strictly for narrow-interface compute kernels:
+Go owns all concurrency, networking, pipeline orchestration, flows, transports, and cloud provider I/O. Rust and pure-Go tensor kernels power deterministic signal processing and turn inference:
 
 | Module | Responsibilities | Crates / Models | Integration |
 | :--- | :--- | :--- | :--- |
-| **`libs/dsp`** | Windowed-sinc resampling, RNNoise denoising, pure-Rust Silero VAD v5 (16kHz) | `rubato`, `nnnoiseless`, `prost`, `silero_vad.onnx` (~2.2 MB) | Embedded WASM (`//go:embed`) via `wazero` (`CGO_ENABLED=0`) |
-| **`libs/text`** | Streaming sentence segmentation (abbreviations, decimals, CJK), Markdown stripping, expressive tag parsing | `serde`, `serde_json` | Embedded WASM via `wazero` (Go) and optional `wasm-bindgen` (Web) |
-| **`libs/smartturn`** | Whisper 80-bin Log-Mel spectrogram extraction, 8-second sliding audio buffer, SmartTurn v3 end-of-turn prediction | `rustfft`, `smart-turn-v3.2-cpu.onnx` (~8.3 MB) | Embedded WASM via `wazero` (or optional `ort`/`purego` native acceleration) |
-| **Optional Protocol Bridges** | Native Rust media transports (`moq-rs`, `daily-core`) on demand | `moq-rs`, `daily-core` | Isolated Rust sidecar over Unix Domain Socket + Protobuf/Connect |
+| **`libs/dsp`** | Windowed-sinc resampling, RNNoise denoising (with automatic rate conversion), Silero VAD v5 (native 8kHz + 16kHz WASM + arbitrary-rate resampling) | `rubato`, `nnnoiseless`, `prost`, `silero_vad.onnx` (~2.2 MB) | Embedded WASM (`//go:embed`) via `wazero` + native 8kHz ONNX runner (`CGO_ENABLED=0`) |
+| **`libs/text`** | Streaming sentence segmentation (abbreviations, decimals, CJK), Markdown stripping, expressive tag parsing, and 13 spoken TTS text transforms | `serde`, `serde_json` | Embedded WASM via `wazero` + pure-Go spoken text transform pipeline |
+| **`libs/smartturn`** | Whisper 80-bin Slaney Log-Mel spectrogram extraction, 8-second sliding audio buffer, SmartTurn v3.2 end-of-turn neural prediction, and remote HTTP analyzer | `rustfft`, `smart-turn-v3.2-cpu.onnx` (~8.3 MB) | Pure-Go QDQ ONNX engine (`CGO_ENABLED=0`, all OS/arch) + optional `ort`/`purego` native `cdylib` acceleration |
 
 ---
 
@@ -70,86 +69,80 @@ Every Go module uses `github.com/greatacademy/pipego/<dir>` and declares in-repo
 
 ```text
 pipego/
-├── go.work  go.work.sum
+├── LICENSE  go.work
 ├── mise.toml  nx.json  package.json  pnpm-workspace.yaml  .golangci.yml
-├── .github/workflows/ci.yml        # Full Go + Rust + buf CI pipeline
+├── .github/workflows/ci.yml        # Full Go + Rust + SmartTurn .so + buf CI pipeline
 ├── deploy/                         # Dockerfile (CGO_ENABLED=0) & K8s manifests
 ├── docs/                           # English primary (*.md) + Simplified Chinese (*.zh-CN.md)
 │
 ├── libs/                           # All reusable SDK modules
 │   ├── proto/                      # [Go] Protobuf (edition 2023), buf config, generated types
-│   ├── frames/                     # [Go] Sealed Frame interface, full frame taxonomy, AudioPool
-│   ├── pipeline/                   # [Go] Processor, Pipeline, ParallelPipeline, Filters, ServiceSwitcher, Observers
-│   ├── bus/                        # [Go] WorkerBus port, AsyncQueueBus, BridgeProcessor
+│   ├── frames/                     # [Go] Sealed Frame interface, multimodal/perception/VAD/IVR frames, AudioPool
+│   ├── pipeline/                   # [Go] Pipeline, BaseOutputTransport pacing, Clocks, Producer/Consumer, VideoInSampler, Delegation, Voicemail Gate, Security, Observers
+│   ├── bus/                        # [Go] WorkerBus, AsyncQueueBus, BridgeProcessor, UIChannel
 │   │   ├── nats/                   # [Go] Primary distributed bus (NATS Core + JetStream, K8s Drain)
-│   │   └── valkey/                 # [Go] Secondary distributed bus (Valkey Pub/Sub)
+│   │   ├── valkey/                 # [Go] Secondary distributed bus (Valkey Pub/Sub)
+│   │   └── pgmq/                   # [Go] Durable PostgreSQL PGMQ distributed WorkerBus
 │   ├── worker/                     # [Go] BaseWorker, PipelineWorker, Registry, Job RPC, WorkerRunner
-│   ├── audio/                      # [Go] PCM, G.711, WAV, DTMF + Aggregator, VADController, SpeechSegmentBuffer, AudioBufferProcessor, Mixer
-│   ├── dsp/                        # [Rust → WASM + Go host] rubato, nnnoiseless, Silero VAD v5
-│   ├── text/                       # [Rust → WASM + Go host] SentenceSegmenter, Markdown, Expressive, SkipTags, PatternPair
-│   ├── smartturn/                  # [Rust → WASM + Go host] Whisper Log-Mel + SmartTurn v3 TurnAnalyzer
-│   ├── turns/                      # [Go] UserTurnStart/Stop strategies, UserMute strategies, UserIdleController, TurnController
-│   ├── llm/                        # [Go] Context, ToolRegistry, User/Assistant Aggregators, ContextSummarizer
-│   ├── flows/                      # [Go] Structured multi-stage conversational FlowManager & Node engine
-│   ├── rtvi/                       # [Go] RTVI protocol messages, Processor, Observer
+│   ├── audio/                      # [Go] Opus (purego), G.722, G.711 A/μ-law, Volume/AudioFilter, S3 SigV4 & DiskStreamRecorder, DTMF, VADController
+│   ├── dsp/                        # [Rust → WASM + Go host] rubato, nnnoiseless, 8kHz/16kHz Silero VAD v5
+│   ├── text/                       # [Rust → WASM + Go host] SentenceSegmenter, Expressive, 13 Spoken TTS Transforms
+│   ├── smartturn/                  # [Rust + Pure-Go ONNX] Whisper Log-Mel + SmartTurn v3.2 TurnAnalyzer + HTTPAnalyzer
+│   ├── classifiers/                # [Go] LLM, Tone, Voice & 7 external Decision Classifiers
+│   ├── expressive/                 # [Go] PerceptionStore, Voice/Tone/Perception Readers, Policy & ToneTaggerProcessor
+│   ├── turns/                      # [Go] Full Start/Stop/Mute Strategy suite, SpeculationGate, EmptyUserTurnProcessor, TurnController
+│   ├── llm/                        # [Go] Context, Word-Aligned AudioContextManager, Multimodal Vision/ImageGen, Streamable HTTP + Stdio MCP, Goal IVR, FIFO BaseTTS
+│   ├── flows/                      # [Go] Node/Global Tools, PostActions, ActionFunctions & Dynamic FlowManager
+│   ├── rtvi/                       # [Go] Full RTVI v1.0 protocol messages, Processor & Observer
 │   ├── otel/                       # [Go] OpenTelemetry API-only latency/TTFB/interruption observer
-│   ├── eval/                       # [Go] Behavioral evaluation harness (YAML scenarios, assertions, JSONL reports)
+│   ├── eval/                       # [Go] YAML scenarios, LLM Judge, Autonomous Persona RunSimulation, RunAudioScenario, EventMatcher
 │   ├── transports/                 # Independent transport Go modules
-│   │   ├── websocket/              # coder/websocket + JSON/Twilio/Telnyx/Plivo serializers
-│   │   ├── webrtc/                 # Pion WebRTC v4 (audio track + DataChannel + HTTP SDP)
-│   │   ├── livekit/                # LiveKit Go SDK v2 (rooms, audio tracks, DataPackets, JWT)
-│   │   └── sip/                    # sipgo + pion/rtp (SIP INVITE/SDP + G.711 PCMU RTP)
+│   │   ├── websocket/              # coder/websocket + RTVI/JSON + 8 telephony serializers
+│   │   ├── webrtc/                 # Pion WebRTC v4 (Opus/G.722/PCMA/PCMU + Video + RequestHandler Trickle ICE + Debug UI)
+│   │   ├── livekit/                # LiveKit Go SDK v2 (wideband audio, video tracks, paced output)
+│   │   ├── sip/                    # sipgo + pion/rtp + pion/srtp/v3 (G.722/PCMA/PCMU, SDES SRTP, Digest REGISTER, Outbound INVITE, RFC2833)
+│   │   ├── local/                  # In-memory stream + zero-CGO live microphone/speaker SystemAudioSession
+│   │   ├── daily/                  # Daily.co REST room/token client + real-time audio/video/app-message transport
+│   │   ├── moq/                    # Media over QUIC (MoQ) object track framing & paced stream transport
+│   │   ├── whatsapp/               # Meta WhatsApp Business Calling webhook, HMAC verification, Graph API & WebRTC bridge
+│   │   └── avatar/                 # Real-time lip-synced video avatar processors (Tavus, HeyGen, LemonSlice)
 │   └── providers/                  # Independent AI provider Go modules
-│       ├── openai/                 # Chat Completions streaming + tools, TTS, Realtime WS
+│       ├── openai/                 # Chat streaming + tools, Whisper STT, ImageGen, sentence TTS, Realtime WS
 │       ├── anthropic/              # Claude Messages streaming + tools
-│       ├── google/                 # Gemini SSE streaming + Gemini Live WS
-│       ├── deepgram/               # Streaming WS STT + Aura HTTP TTS
-│       ├── cartesia/               # Low-latency WS TTS
-│       └── elevenlabs/             # Stream-input WS TTS
+│       ├── google/                 # Gemini SSE streaming + multimodal Gemini Live WS with tool loop
+│       ├── aws/                    # Zero-SDK SigV4 Bedrock Converse LLM, Polly TTS & Transcribe STT
+│       ├── deepgram/               # Streaming WS STT + Aura TTS
+│       ├── cartesia/               # Low-latency WS TTS with native word timestamps
+│       ├── elevenlabs/             # Stream-input WS TTS with character-to-word alignment timestamps
+│       ├── azure/                  # Azure Speech REST SSML TTS + Conversation WAV STT
+│       ├── assemblyai/             # Streaming WS STT
+│       ├── speechextra/            # Gladia, Soniox & Speechmatics STT; Fish Audio, MiniMax & Rime TTS
+│       └── openaicompat/           # 15 OpenAI-compatible presets (Groq + GroqWhisper, DeepSeek, Ollama, OpenRouter, xAI, Mistral, Together, Cerebras, Fireworks, Qwen, SambaNova, Perplexity, Nebius, Novita, Baseten)
 │
 ├── apps/
-│   └── pipego/                     # [Go] CLI (version, init, run with koanf, eval)
+│   └── pipego/                     # [Go] CLI (serve, run, eval, eval-smoke, smartturn, init, version)
 │
 ├── tools/
 │   ├── nx-go/                      # Nx Go module inference plugin
 │   └── nx-cargo/                   # Nx Cargo workspace plugin
 │
-└── examples/
-    ├── voice-bot/                  # End-to-end WebSocket + WebRTC + Silero VAD + RTVI voice agent
-    └── multi-worker/               # Multi-worker Job RPC & fan-out JobGroup example
+└── examples/                       # 7 runnable reference applications
 ```
 
 ### Dependency Rules (Enforced by `depguard`)
-* `libs/frames` depends only on the Go standard library (and `libs/proto` if serialized).
+* `libs/frames` depends only on the Go standard library and `libs/proto`.
 * Core `libs/*` never import `libs/transports/*`, `libs/providers/*`, `apps/*`, or `examples/*`.
-* `libs/transports/*` and `libs/providers/*` import only core `libs/*` (never each other).
+* `libs/transports/*` and `libs/providers/*` never import each other, `apps/*`, or `examples/*`.
 * Only `apps/*` and `examples/*` wire concrete transports, providers, and OTel SDKs/exporters.
 
 ---
 
 ## 5. Core Runtime Architecture
 
-### 5.1 Frames & Memory Pooling (`libs/frames`)
-* Sealed `Frame` interface (`isFrame()`) categorized into `SystemFrame`, `DataFrame`, and `ControlFrame`.
-* Per-frame `Interruptible() bool` with instance-level `SetInterruptible(bool)` override (for uninterruptible speech+action sequences).
-* `AudioPool` (`sync.Pool`) recycles PCM16 buffers on the 20ms audio hot path.
+### 5.1 Real-Time Output Pacing & Word-Aligned Interruption Truncation
+* Every real-time transport (`webrtc`, `livekit`, `sip`, `daily`, `moq`) embeds `pipeline.BaseOutputTransport`, pacing outbound audio at 20ms intervals, tracking exact `PlayedDuration()`, emitting `BotStartedSpeakingFrame` / `BotStoppedSpeakingFrame` on true playback boundaries, and atomically flushing unplayed audio queues upon `InterruptionFrame`.
+* TTS services (`BaseTTSService`, Cartesia, ElevenLabs, OpenAI, Polly, Fish/MiniMax/Rime) emit `TTSWordTimestampsFrame`; `llm.AssistantAggregator` (`WithPlayedDurationSource`) truncates interrupted assistant messages in `llm.Context` to strictly the words actually heard by the user before barge-in.
 
-### 5.2 Pipeline, Filters, Switching & Observers (`libs/pipeline`)
-* Dual priority queues per processor (`SystemFrame` bypasses `DataFrame`/`ControlFrame`); `InterruptionFrame` atomically drains only interruptible queued frames and cancels turn-scoped goroutines (`GoTurn`).
-* Built-in processors: `FuncProcessor`, `FrameFilter`, `WakeCheckFilter`, `IdleFrameProcessor`, `FrameLogger`, `ServiceSwitcher`, `Pipeline`, and `ParallelPipeline`.
-* Built-in observers: `TurnTrackingObserver`, `UserBotLatencyObserver`, `ErrorObserver`, `FunctionCallObserver`, `SpeakingObserver`, `StartupTimingObserver`, and `ServiceMetricsObserver`.
-
-### 5.3 Workers, Bus & Communication Tiers (`libs/worker`, `libs/bus`, `libs/proto`)
-* `PipelineWorker` wraps a `Pipeline` as a runnable worker managed by `WorkerRunner` (`SIGINT`/`SIGTERM` graceful shutdown, `AutoEnd` or long-lived server mode).
-* `WorkerRegistry` tracks active workers and fires `Watch` readiness callbacks.
-* `WorkerBus` carries typed control signals, Job RPC (`CallJob`, `CallJobGroup` with streaming updates), and semantic frames:
-  * **Default**: in-process `AsyncQueueBus` (zero external dependencies).
-  * **K8s Primary**: `libs/bus/nats` (NATS Core + JetStream, hierarchical subject routing, graceful `Drain()`).
-  * **K8s Secondary**: `libs/bus/valkey` (Valkey Pub/Sub).
-  * High-frequency 20ms raw PCM streams use WebRTC/LiveKit/RTP or Connect/gRPC streaming rather than the control bus.
-
-### 5.4 Audio, Turns, Flows & Text (`libs/audio`, `libs/turns`, `libs/flows`, `libs/text`)
-* `libs/audio`: PCM16/float32, G.711 μ-law/A-law, WAV, DTMF generator + `DTMFAggregator`, `SpeechSegmentBuffer`, `AudioBufferProcessor` (full-duplex user+bot recording to local/pluggable storage), `AudioMixer`, and `VADController`.
-* `libs/turns`: composable `UserTurnStartStrategy` (VAD, transcription, wake-phrase, min-words), `UserTurnStopStrategy` (VAD, speech timeout, `TurnAnalyzer`), `UserMuteStrategy` (always, first-speech, function-call, until-first-bot-complete), and `UserIdleController`.
-* `libs/flows`: declarative node-based conversational state machine (`FlowManager`, `NodeConfig`, `PreActions`, `PostActions`, context strategies, tool-driven transitions).
-* `libs/text`: Rust WASM sentence segmentation, Markdown stripping, expressive tags, plus Go `SkipTagsAggregator` and `PatternPairAggregator`.
+### 5.2 Classifiers, Expressive Voice & Speculative Turn Management
+* `libs/classifiers` provides acoustic (`VoiceClassifier`), lexical (`ToneClassifier`), `LLMClassifier`, and 7 external decision endpoints; `libs/expressive` maintains live paralinguistic state in `PerceptionStore` and enforces cooldown-governed expressive voice markup via `ToneTaggerProcessor`.
+* `libs/turns` coordinates `VADController` (including dynamic `VADParamsUpdateFrame` updates during IVR navigation), SmartTurn v3.2, `EagerUserTurnStopStrategy` + in-band `SpeculationGate` buffering, `LLMTurnCompletionStopStrategy`, `WakePhraseStartStrategy`, and `EmptyUserTurnProcessor`.

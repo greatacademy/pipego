@@ -14,13 +14,15 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"gopkg.in/yaml.v3"
 
+	"github.com/greatacademy/pipego/libs/audio"
+	dsp "github.com/greatacademy/pipego/libs/dsp/go"
 	"github.com/greatacademy/pipego/libs/frames"
 	"github.com/greatacademy/pipego/libs/llm"
 	"github.com/greatacademy/pipego/libs/pipeline"
 	"github.com/greatacademy/pipego/libs/providers/anthropic"
 	"github.com/greatacademy/pipego/libs/providers/assemblyai"
+	awsprov "github.com/greatacademy/pipego/libs/providers/aws"
 	"github.com/greatacademy/pipego/libs/providers/azure"
 	"github.com/greatacademy/pipego/libs/providers/cartesia"
 	"github.com/greatacademy/pipego/libs/providers/deepgram"
@@ -28,56 +30,19 @@ import (
 	"github.com/greatacademy/pipego/libs/providers/google"
 	"github.com/greatacademy/pipego/libs/providers/openai"
 	"github.com/greatacademy/pipego/libs/providers/openaicompat"
+	"github.com/greatacademy/pipego/libs/providers/speechextra"
 	"github.com/greatacademy/pipego/libs/rtvi"
+	smartturn "github.com/greatacademy/pipego/libs/smartturn/go"
+	localtransport "github.com/greatacademy/pipego/libs/transports/local"
+	siptransport "github.com/greatacademy/pipego/libs/transports/sip"
+	webrtctransport "github.com/greatacademy/pipego/libs/transports/webrtc"
 	wstransport "github.com/greatacademy/pipego/libs/transports/websocket"
+	"github.com/greatacademy/pipego/libs/turns"
 )
-
-// BotConfig defines a declarative YAML configuration for `pipego serve`.
-type BotConfig struct {
-	Addr         string `yaml:"addr"`
-	Transport    string `yaml:"transport"` // websocket (default), twilio, telnyx, plivo, vonage, genesys, exotel, jambonz, amazon_connect
-	STT          string `yaml:"stt"`       // none (default), deepgram, assemblyai
-	LLM          string `yaml:"llm"`       // echo (default), openai, anthropic, google, groq, deepseek, ollama, openrouter, xai, mistral, qwen
-	TTS          string `yaml:"tts"`       // none (default), openai, deepgram, cartesia, elevenlabs, azure
-	Model        string `yaml:"model"`
-	Voice        string `yaml:"voice"`
-	SystemPrompt string `yaml:"system_prompt"`
-}
-
-// LoadBotConfig loads a BotConfig from YAML path and applies defaults.
-func LoadBotConfig(path string) (BotConfig, error) {
-	cfg := BotConfig{
-		Addr:         ":7860",
-		Transport:    "websocket",
-		STT:          "none",
-		LLM:          "echo",
-		TTS:          "none",
-		SystemPrompt: "You are a helpful, concise voice assistant.",
-	}
-	if path != "" {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return cfg, fmt.Errorf("read bot config %q: %w", path, err)
-		}
-		if err := yaml.Unmarshal(raw, &cfg); err != nil {
-			return cfg, fmt.Errorf("parse bot config %q: %w", path, err)
-		}
-	}
-	if cfg.Addr == "" {
-		cfg.Addr = ":7860"
-	}
-	if cfg.Transport == "" {
-		cfg.Transport = "websocket"
-	}
-	if cfg.LLM == "" {
-		cfg.LLM = "echo"
-	}
-	return cfg, nil
-}
 
 func buildSerializer(name string) (wstransport.FrameSerializer, error) {
 	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "", "websocket", "rtvi":
+	case "", "websocket", "rtvi", "webrtc", "sip", "local":
 		return wstransport.RTVISerializer{SampleRate: 16000}, nil
 	case "json":
 		return wstransport.JSONSerializer{SampleRate: 16000}, nil
@@ -102,6 +67,19 @@ func buildSerializer(name string) (wstransport.FrameSerializer, error) {
 	}
 }
 
+func awsCredentialsFromEnv() awsprov.Credentials {
+	region := os.Getenv("AWS_REGION")
+	if region == "" {
+		region = os.Getenv("AWS_DEFAULT_REGION")
+	}
+	return awsprov.Credentials{
+		AccessKeyID:     os.Getenv("AWS_ACCESS_KEY_ID"),
+		SecretAccessKey: os.Getenv("AWS_SECRET_ACCESS_KEY"),
+		SessionToken:    os.Getenv("AWS_SESSION_TOKEN"),
+		Region:          region,
+	}
+}
+
 func buildSTT(cfg BotConfig) (pipeline.Processor, error) {
 	switch strings.ToLower(strings.TrimSpace(cfg.STT)) {
 	case "", "none":
@@ -110,6 +88,20 @@ func buildSTT(cfg BotConfig) (pipeline.Processor, error) {
 		return deepgram.NewSTTService(deepgram.STTConfig{APIKey: os.Getenv("DEEPGRAM_API_KEY")}), nil
 	case "assemblyai":
 		return assemblyai.NewSTTService(assemblyai.STTConfig{APIKey: os.Getenv("ASSEMBLYAI_API_KEY")}), nil
+	case "azure":
+		return azure.NewSTTService(azure.STTConfig{APIKey: os.Getenv("AZURE_SPEECH_KEY"), Region: os.Getenv("AZURE_SPEECH_REGION")}), nil
+	case "openai", "whisper":
+		return openai.NewWhisperSTTService(openai.WhisperSTTConfig{APIKey: os.Getenv("OPENAI_API_KEY")}), nil
+	case "groq":
+		return openaicompat.NewGroqWhisperSTT(openai.WhisperSTTConfig{APIKey: os.Getenv("GROQ_API_KEY")}), nil
+	case "aws", "transcribe":
+		return awsprov.NewTranscribeSTT(awsprov.TranscribeConfig{Credentials: awsCredentialsFromEnv()}), nil
+	case "gladia":
+		return speechextra.NewGladiaSTT(os.Getenv("GLADIA_API_KEY"), "en", nil), nil
+	case "soniox":
+		return speechextra.NewSonioxSTT(os.Getenv("SONIOX_API_KEY"), "", "en", nil), nil
+	case "speechmatics":
+		return speechextra.NewSpeechmaticsSTT(os.Getenv("SPEECHMATICS_API_KEY"), "en", nil), nil
 	default:
 		return nil, fmt.Errorf("unsupported stt provider %q", cfg.STT)
 	}
@@ -147,6 +139,8 @@ func buildLLM(cfg BotConfig) (pipeline.Processor, error) {
 		return anthropic.NewLLMService(anthropic.Config{APIKey: os.Getenv("ANTHROPIC_API_KEY"), Model: cfg.Model}), nil
 	case "google", "gemini":
 		return google.NewLLMService(google.Config{APIKey: os.Getenv("GEMINI_API_KEY"), Model: cfg.Model}), nil
+	case "aws", "bedrock":
+		return awsprov.NewBedrockLLM(awsprov.BedrockConfig{Credentials: awsCredentialsFromEnv(), ModelID: cfg.Model}), nil
 	case "groq":
 		return openaicompat.NewGroq(openai.LLMConfig{APIKey: os.Getenv("GROQ_API_KEY"), Model: cfg.Model}), nil
 	case "deepseek":
@@ -161,6 +155,22 @@ func buildLLM(cfg BotConfig) (pipeline.Processor, error) {
 		return openaicompat.NewMistral(openai.LLMConfig{APIKey: os.Getenv("MISTRAL_API_KEY"), Model: cfg.Model}), nil
 	case "qwen":
 		return openaicompat.NewQwen(openai.LLMConfig{APIKey: os.Getenv("DASHSCOPE_API_KEY"), Model: cfg.Model}), nil
+	case "together":
+		return openaicompat.NewTogether(openai.LLMConfig{APIKey: os.Getenv("TOGETHER_API_KEY"), Model: cfg.Model}), nil
+	case "cerebras":
+		return openaicompat.NewCerebras(openai.LLMConfig{APIKey: os.Getenv("CEREBRAS_API_KEY"), Model: cfg.Model}), nil
+	case "fireworks":
+		return openaicompat.NewFireworks(openai.LLMConfig{APIKey: os.Getenv("FIREWORKS_API_KEY"), Model: cfg.Model}), nil
+	case "sambanova":
+		return openaicompat.NewSambaNova(openai.LLMConfig{APIKey: os.Getenv("SAMBANOVA_API_KEY"), Model: cfg.Model}), nil
+	case "perplexity":
+		return openaicompat.NewPerplexity(openai.LLMConfig{APIKey: os.Getenv("PERPLEXITY_API_KEY"), Model: cfg.Model}), nil
+	case "nebius":
+		return openaicompat.NewNebius(openai.LLMConfig{APIKey: os.Getenv("NEBIUS_API_KEY"), Model: cfg.Model}), nil
+	case "novita":
+		return openaicompat.NewNovita(openai.LLMConfig{APIKey: os.Getenv("NOVITA_API_KEY"), Model: cfg.Model}), nil
+	case "baseten":
+		return openaicompat.NewBaseten(openai.LLMConfig{APIKey: os.Getenv("BASETEN_API_KEY"), Model: cfg.Model}), nil
 	default:
 		return nil, fmt.Errorf("unsupported llm provider %q", cfg.LLM)
 	}
@@ -180,12 +190,135 @@ func buildTTS(cfg BotConfig) (pipeline.Processor, error) {
 		return elevenlabs.NewTTSService(elevenlabs.TTSConfig{APIKey: os.Getenv("ELEVENLABS_API_KEY"), VoiceID: cfg.Voice}), nil
 	case "azure":
 		return azure.NewTTSService(azure.TTSConfig{APIKey: os.Getenv("AZURE_SPEECH_KEY"), Region: os.Getenv("AZURE_SPEECH_REGION"), Voice: cfg.Voice}), nil
+	case "aws", "polly":
+		return awsprov.NewPollyTTS(awsprov.PollyConfig{Credentials: awsCredentialsFromEnv(), VoiceID: cfg.Voice}), nil
+	case "fish":
+		return speechextra.NewFishTTS(os.Getenv("FISH_API_KEY"), cfg.Voice, nil), nil
+	case "minimax":
+		return speechextra.NewMiniMaxTTS(os.Getenv("MINIMAX_API_KEY"), cfg.Voice, "", nil), nil
+	case "rime":
+		return speechextra.NewRimeTTS(os.Getenv("RIME_API_KEY"), cfg.Voice, "", nil), nil
 	default:
 		return nil, fmt.Errorf("unsupported tts provider %q", cfg.TTS)
 	}
 }
 
-// NewServeHandler builds an HTTP ServeMux exposing /healthz and /ws for cfg.
+// buildTurnController constructs a Silero VAD + optional SmartTurn v3.2 TurnController when enabled.
+func buildTurnController(ctx context.Context, cfg BotConfig) (pipeline.Processor, func(), error) {
+	if !cfg.VADEnabled && !cfg.SmartTurnEnabled {
+		return nil, func() {}, nil
+	}
+	var cleanups []func()
+	cleanup := func() {
+		for i := len(cleanups) - 1; i >= 0; i-- {
+			cleanups[i]()
+		}
+	}
+
+	var analyzer audio.VADAnalyzer = audio.EnergyVAD{Threshold: 0.02}
+	if dspRT, err := dsp.NewRuntime(ctx); err == nil {
+		cleanups = append(cleanups, func() { _ = dspRT.Close(context.Background()) })
+		if sess, sErr := dspRT.NewSession(ctx); sErr == nil {
+			cleanups = append(cleanups, func() { _ = sess.Close(context.Background()) })
+			if sess.InitSileroVAD(ctx) == nil {
+				analyzer = sess
+			}
+		}
+	}
+
+	params := audio.DefaultVADParams()
+	if cfg.VADStopSecs > 0 {
+		params.StopSecs = cfg.VADStopSecs
+	}
+	vad := audio.NewVADController(analyzer, params)
+
+	var opts []turns.ControllerOption
+	if cfg.SmartTurnEnabled {
+		thresh := cfg.SmartTurnThreshold
+		if thresh <= 0 {
+			thresh = 0.5
+		}
+		if stRT, err := smartturn.NewNativeRuntime(); err == nil {
+			cleanups = append(cleanups, func() { _ = stRT.Close() })
+			if stAnalyzer, aErr := stRT.NewAnalyzer(thresh, nil); aErr == nil {
+				cleanups = append(cleanups, func() { _ = stAnalyzer.Close() })
+				opts = append(opts, turns.WithTurnAnalyzer(stAnalyzer))
+			}
+		}
+	}
+	return turns.NewTurnController(vad, opts...), cleanup, nil
+}
+
+// assembleAgentPipeline constructs the full voice agent pipeline between inputProc and outputProc.
+func assembleAgentPipeline(
+	ctx context.Context,
+	cfg BotConfig,
+	inputProc pipeline.Processor,
+	outputProc pipeline.Processor,
+	playedSrc llm.PlayedDurationSource,
+) (*pipeline.Pipeline, func(), error) {
+	turnProc, cleanupTurn, err := buildTurnController(ctx, cfg)
+	if err != nil {
+		return nil, func() {}, err
+	}
+
+	rtviProc := rtvi.NewProcessor(nil)
+	procs := []pipeline.Processor{inputProc}
+	if turnProc != nil {
+		procs = append(procs, turnProc)
+	}
+	procs = append(procs, rtviProc)
+
+	if sttProc, sErr := buildSTT(cfg); sErr == nil && sttProc != nil {
+		procs = append(procs, sttProc)
+	}
+
+	lctx := llm.NewContext(llm.Message{Role: llm.RoleSystem, Content: cfg.SystemPrompt})
+	llmProc, err := buildLLM(cfg)
+	if err != nil {
+		cleanupTurn()
+		return nil, func() {}, err
+	}
+	if strings.ToLower(strings.TrimSpace(cfg.LLM)) != "echo" {
+		userAgg := llm.NewUserAggregator(lctx)
+		var asstOpts []llm.AssistantAggregatorOption
+		if playedSrc != nil {
+			asstOpts = append(asstOpts, llm.WithPlayedDurationSource(playedSrc))
+		}
+		asstAgg := llm.NewAssistantAggregator(lctx, asstOpts...)
+		procs = append(procs, userAgg, llmProc, asstAgg)
+	} else {
+		procs = append(procs, llmProc)
+	}
+
+	if ttsProc, tErr := buildTTS(cfg); tErr == nil && ttsProc != nil {
+		procs = append(procs, ttsProc)
+	}
+	procs = append(procs, outputProc)
+
+	p := pipeline.New(procs...)
+	obs := rtvi.NewObserver(func(m rtvi.Message) {
+		_ = p.QueueFrame(ctx, frames.NewTransportMessageUrgentFrame(m), pipeline.Downstream)
+	})
+	p.SetObservers([]pipeline.Observer{obs})
+	return p, cleanupTurn, nil
+}
+
+func resolveWebRTCCodec(name string) audio.AudioCodec {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "g722":
+		return audio.NewG722Codec()
+	case "pcma", "alaw":
+		return audio.PCMACodec{}
+	case "pcmu", "ulaw":
+		return audio.PCMUCodec{}
+	default:
+		return audio.PreferredWidebandCodec()
+	}
+}
+
+// NewServeHandler builds an HTTP ServeMux exposing /healthz, /ws (WebSocket/RTVI/telephony),
+// and SmallWebRTC endpoints (POST /api/offer, PATCH /api/offer Trickle ICE, GET /webrtc-ui).
 func NewServeHandler(cfg BotConfig) (http.Handler, error) {
 	if _, err := buildSerializer(cfg.Transport); err != nil {
 		return nil, err
@@ -207,9 +340,35 @@ func NewServeHandler(cfg BotConfig) (http.Handler, error) {
 			"status":    "ok",
 			"version":   version,
 			"transport": cfg.Transport,
+			"stt":       cfg.STT,
 			"llm":       cfg.LLM,
+			"tts":       cfg.TTS,
+			"vad":       cfg.VADEnabled,
+			"smartturn": cfg.SmartTurnEnabled,
 		})
 	})
+
+	webrtcHandler := webrtctransport.NewRequestHandler(webrtctransport.Config{
+		Codec: resolveWebRTCCodec(cfg.WebRTCCodec),
+	}, func(sessCtx context.Context, pcID string, tr *webrtctransport.Transport) {
+		p, cleanup, err := assembleAgentPipeline(sessCtx, cfg, tr.Input(), tr.Output(), tr.Output())
+		if err != nil {
+			slog.Error("assemble webrtc pipeline failed", "pc_id", pcID, "error", err)
+			return
+		}
+		defer cleanup()
+		if err := p.Start(sessCtx); err != nil {
+			slog.Error("start webrtc pipeline failed", "pc_id", pcID, "error", err)
+			return
+		}
+		_ = p.QueueFrame(sessCtx, frames.NewStartFrame(), pipeline.Downstream)
+		select {
+		case <-p.Done():
+		case <-sessCtx.Done():
+		}
+		_ = p.Stop(context.Background())
+	})
+	webrtcHandler.RegisterRoutes(mux)
 
 	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
 		ser, err := buildSerializer(cfg.Transport)
@@ -224,38 +383,12 @@ func NewServeHandler(cfg BotConfig) (http.Handler, error) {
 		}
 		defer func() { _ = tr.Close(1000, "session ended") }()
 
-		rtviProc := rtvi.NewProcessor(nil)
-		var procs []pipeline.Processor
-		procs = append(procs, tr.Input(), rtviProc)
-
-		if sttProc, err := buildSTT(cfg); err == nil && sttProc != nil {
-			procs = append(procs, sttProc)
-		}
-
-		lctx := llm.NewContext(llm.Message{Role: llm.RoleSystem, Content: cfg.SystemPrompt})
-		llmProc, err := buildLLM(cfg)
+		p, cleanup, err := assembleAgentPipeline(r.Context(), cfg, tr.Input(), tr.Output(), nil)
 		if err != nil {
-			slog.Error("build llm failed", "error", err)
+			slog.Error("assemble websocket pipeline failed", "error", err)
 			return
 		}
-		if strings.ToLower(strings.TrimSpace(cfg.LLM)) != "echo" {
-			userAgg := llm.NewUserAggregator(lctx)
-			asstAgg := llm.NewAssistantAggregator(lctx)
-			procs = append(procs, userAgg, llmProc, asstAgg)
-		} else {
-			procs = append(procs, llmProc)
-		}
-
-		if ttsProc, err := buildTTS(cfg); err == nil && ttsProc != nil {
-			procs = append(procs, ttsProc)
-		}
-		procs = append(procs, tr.Output())
-
-		p := pipeline.New(procs...)
-		obs := rtvi.NewObserver(func(m rtvi.Message) {
-			_ = p.QueueFrame(r.Context(), frames.NewTransportMessageUrgentFrame(m), pipeline.Downstream)
-		})
-		p.SetObservers([]pipeline.Observer{obs})
+		defer cleanup()
 
 		if err := p.Start(r.Context()); err != nil {
 			slog.Error("pipeline start failed", "error", err)
@@ -273,62 +406,174 @@ func NewServeHandler(cfg BotConfig) (http.Handler, error) {
 	return mux, nil
 }
 
-func newServeCmd() *cobra.Command {
-	var configPath string
-	var addr string
-	var transport string
-	var llmProvider string
+func runAgentWithConfig(ctx context.Context, cfg BotConfig) error {
+	mode := strings.ToLower(strings.TrimSpace(cfg.Transport))
+	switch mode {
+	case "local":
+		sess, err := localtransport.StartSystemAudio(ctx, localtransport.DeviceConfig{
+			InputDevice:  cfg.LocalInputDevice,
+			OutputDevice: cfg.LocalOutputDevice,
+			SampleRate:   16000,
+			NumChannels:  1,
+		})
+		if err != nil {
+			return err
+		}
+		defer func() { _ = sess.Close() }()
+		p, cleanup, err := assembleAgentPipeline(ctx, cfg, sess.Transport.Input(), sess.Transport.Output(), nil)
+		if err != nil {
+			return err
+		}
+		defer cleanup()
+		if err := p.Start(ctx); err != nil {
+			return err
+		}
+		_ = p.QueueFrame(ctx, frames.NewStartFrame(), pipeline.Downstream)
+		select {
+		case <-ctx.Done():
+		case <-p.Done():
+		}
+		return p.Stop(context.Background())
 
+	case "sip":
+		tr, err := siptransport.NewTransport(siptransport.Config{
+			Codec: audio.NewG722Codec(),
+		})
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tr.Close() }()
+		p, cleanup, err := assembleAgentPipeline(ctx, cfg, tr.Input(), tr.Output(), tr.Output())
+		if err != nil {
+			return err
+		}
+		defer cleanup()
+		if err := p.Start(ctx); err != nil {
+			return err
+		}
+		_ = p.QueueFrame(ctx, frames.NewStartFrame(), pipeline.Downstream)
+		slog.Info("pipego SIP RTP session ready", "rtp_addr", tr.LocalRTPAddr().String())
+		select {
+		case <-ctx.Done():
+		case <-p.Done():
+		}
+		return p.Stop(context.Background())
+
+	default:
+		handler, err := NewServeHandler(cfg)
+		if err != nil {
+			return err
+		}
+		srv := &http.Server{
+			Addr:              cfg.Addr,
+			Handler:           handler,
+			ReadHeaderTimeout: 10 * time.Second,
+		}
+		go func() {
+			<-ctx.Done()
+			shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = srv.Shutdown(shutCtx)
+		}()
+		slog.Info("starting pipego server",
+			"addr", cfg.Addr,
+			"transport", cfg.Transport,
+			"stt", cfg.STT,
+			"llm", cfg.LLM,
+			"tts", cfg.TTS,
+			"vad", cfg.VADEnabled,
+			"smartturn", cfg.SmartTurnEnabled,
+		)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
+	}
+}
+
+func bindBotFlags(cmd *cobra.Command) func(cmd *cobra.Command) (BotConfig, error) {
+	var configPath, addr, transport, sttProv, llmProv, ttsProv, model, voice string
+	var vadEnabled, smartTurnEnabled bool
+
+	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to bot YAML, TOML, or JSON configuration file")
+	cmd.Flags().StringVar(&addr, "addr", "", "HTTP listen address (default :7860)")
+	cmd.Flags().StringVar(&transport, "transport", "", "Transport (websocket, webrtc, sip, local, twilio, telnyx, plivo, vonage, genesys, exotel, jambonz, amazon_connect)")
+	cmd.Flags().StringVar(&sttProv, "stt", "", "STT provider (none, deepgram, assemblyai, azure, openai, groq, aws, gladia, soniox, speechmatics)")
+	cmd.Flags().StringVar(&llmProv, "llm", "", "LLM provider (echo, openai, anthropic, google, bedrock, groq, deepseek, ollama, openrouter, xai, mistral, qwen, together, cerebras, fireworks, sambanova, perplexity, nebius, novita, baseten)")
+	cmd.Flags().StringVar(&ttsProv, "tts", "", "TTS provider (none, openai, deepgram, cartesia, elevenlabs, azure, polly, fish, minimax, rime)")
+	cmd.Flags().StringVar(&model, "model", "", "Override LLM model ID")
+	cmd.Flags().StringVar(&voice, "voice", "", "Override TTS voice ID")
+	cmd.Flags().BoolVar(&vadEnabled, "vad", false, "Enable Silero VAD + TurnController")
+	cmd.Flags().BoolVar(&smartTurnEnabled, "smartturn", false, "Enable SmartTurn v3.2 semantic end-of-turn detection")
+
+	return func(cmd *cobra.Command) (BotConfig, error) {
+		cfg, err := LoadBotConfig(configPath)
+		if err != nil {
+			return cfg, err
+		}
+		if addr != "" {
+			cfg.Addr = addr
+		}
+		if transport != "" {
+			cfg.Transport = transport
+		}
+		if sttProv != "" {
+			cfg.STT = sttProv
+		}
+		if llmProv != "" {
+			cfg.LLM = llmProv
+		}
+		if ttsProv != "" {
+			cfg.TTS = ttsProv
+		}
+		if model != "" {
+			cfg.Model = model
+		}
+		if voice != "" {
+			cfg.Voice = voice
+		}
+		if cmd.Flags().Changed("vad") {
+			cfg.VADEnabled = vadEnabled
+		}
+		if cmd.Flags().Changed("smartturn") {
+			cfg.SmartTurnEnabled = smartTurnEnabled
+		}
+		return cfg, nil
+	}
+}
+
+func newServeCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "serve",
-		Short: "Start a config-driven PipeGo voice/RTVI server (/ws and /healthz)",
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, err := LoadBotConfig(configPath)
-			if err != nil {
-				return err
-			}
-			if addr != "" {
-				cfg.Addr = addr
-			}
-			if transport != "" {
-				cfg.Transport = transport
-			}
-			if llmProvider != "" {
-				cfg.LLM = llmProvider
-			}
-
-			handler, err := NewServeHandler(cfg)
-			if err != nil {
-				return err
-			}
-
-			srv := &http.Server{
-				Addr:              cfg.Addr,
-				Handler:           handler,
-				ReadHeaderTimeout: 10 * time.Second,
-			}
-
-			ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM)
-			defer stop()
-
-			go func() {
-				<-ctx.Done()
-				shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer cancel()
-				_ = srv.Shutdown(shutCtx)
-			}()
-
-			slog.Info("starting pipego server", "addr", cfg.Addr, "transport", cfg.Transport, "llm", cfg.LLM)
-			if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				return err
-			}
-			return nil
-		},
+		Short: "Start a config-driven PipeGo voice/RTVI/WebRTC server (/ws, /api/offer, /webrtc-ui, /healthz)",
 	}
+	resolve := bindBotFlags(cmd)
+	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
+		cfg, err := resolve(cmd)
+		if err != nil {
+			return err
+		}
+		ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		return runAgentWithConfig(ctx, cfg)
+	}
+	return cmd
+}
 
-	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to bot YAML configuration file")
-	cmd.Flags().StringVar(&addr, "addr", "", "Listen address (default :7860)")
-	cmd.Flags().StringVar(&transport, "transport", "", "Transport serializer (websocket, twilio, telnyx, plivo, vonage, genesys, exotel, jambonz, amazon_connect)")
-	cmd.Flags().StringVar(&llmProvider, "llm", "", "LLM provider (echo, openai, anthropic, google, groq, deepseek, ollama, openrouter, xai, mistral, qwen)")
+func newRunCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "run",
+		Short: "Run a PipeGo voice agent across WebSocket, WebRTC (/webrtc-ui), SIP, or Local microphone/speaker",
+	}
+	resolve := bindBotFlags(cmd)
+	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
+		cfg, err := resolve(cmd)
+		if err != nil {
+			return err
+		}
+		ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		return runAgentWithConfig(ctx, cfg)
+	}
 	return cmd
 }
