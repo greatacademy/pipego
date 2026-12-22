@@ -226,6 +226,11 @@ type ServiceSwitcher struct {
 	outBridge *BaseProcessor
 }
 
+type switcherFenceFrame struct {
+	frames.Base
+	done chan struct{}
+}
+
 // NewServiceSwitcher creates a ServiceSwitcher with the provided services; the
 // first service is active initially.
 func NewServiceSwitcher(services ...Processor) *ServiceSwitcher {
@@ -237,6 +242,10 @@ func NewServiceSwitcher(services ...Processor) *ServiceSwitcher {
 	endCount := 0
 	ss.outBridge = NewBaseProcessor("ServiceSwitcherOut", func(ctx context.Context, f frames.Frame, dir Direction) error {
 		if dir == Downstream {
+			if fence, isFence := f.(*switcherFenceFrame); isFence {
+				close(fence.done)
+				return nil
+			}
 			if _, isEnd := f.(*frames.EndFrame); isEnd {
 				endMu.Lock()
 				endCount++
@@ -313,6 +322,23 @@ func (ss *ServiceSwitcher) handleFrame(ctx context.Context, frame frames.Frame, 
 		return ss.PushFrame(ctx, frame, Upstream)
 	}
 	if sf, ok := frame.(*SwitchServiceFrame); ok {
+		ss.mu.RLock()
+		prev := ss.services[ss.active]
+		prevName := ss.active
+		ss.mu.RUnlock()
+		if prev != nil && prevName != sf.ServiceName {
+			fence := &switcherFenceFrame{
+				Base: frames.NewBase("SwitcherFenceFrame", false),
+				done: make(chan struct{}),
+			}
+			if err := prev.QueueFrame(ctx, fence, Downstream); err == nil {
+				select {
+				case <-fence.done:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+		}
 		ss.SwitchTo(sf.ServiceName)
 		return nil
 	}

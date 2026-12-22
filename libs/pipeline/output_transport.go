@@ -2,35 +2,45 @@ package pipeline
 
 import (
 	"context"
+	"encoding/binary"
+	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/greatacademy/pipego/libs/frames"
 )
 
-// OutputTransportConfig configures a BaseOutputTransport's real-time audio pacing
-// and bot-speaking state detection.
+// OutputTransportConfig configures a BaseOutputTransport's real-time audio pacing,
+// background mixing, message/DTMF forwarding, and bot-speaking state detection.
 type OutputTransportConfig struct {
 	SampleRate    int
 	NumChannels   int
 	ChunkDuration time.Duration
 	StopThreshold time.Duration
+	Resample      func(pcm []byte, inRate, outRate int) ([]byte, error)
+	Mixer         func(pcm []byte) []byte
 	WriteAudio    func(ctx context.Context, pcm []byte, sampleRate, numChannels int) error
 	WriteVideo    func(ctx context.Context, img *frames.OutputImageRawFrame) error
+	WriteMessage  func(ctx context.Context, msg any, urgent bool) error
+	WriteDTMF     func(ctx context.Context, digit string) error
+	OnEnd         func(ctx context.Context) error
 }
 
 // BaseOutputTransport buffers outbound PCM16 audio frames, paces them at real-time
 // cadence (default 20ms), emits BotStartedSpeakingFrame and BotStoppedSpeakingFrame
-// based on actual playback timing, and atomically flushes unplayed audio on InterruptionFrame.
+// based on actual playback timing, tracks played audio duration for word-aligned
+// interruption truncation, and atomically flushes unplayed audio on InterruptionFrame.
 type BaseOutputTransport struct {
 	*BaseProcessor
 	cfg OutputTransportConfig
 
-	mu         sync.Mutex
-	audioBuf   []byte
-	speaking   bool
-	notifyCh   chan struct{}
-	paceCancel context.CancelFunc
+	mu          sync.Mutex
+	audioBuf    []byte
+	speaking    bool
+	notifyCh    chan struct{}
+	paceCancel  context.CancelFunc
+	playedBytes atomic.Int64
 }
 
 // NewBaseOutputTransport constructs a BaseOutputTransport with sensible defaults.
@@ -46,6 +56,9 @@ func NewBaseOutputTransport(name string, cfg OutputTransportConfig) *BaseOutputT
 	}
 	if cfg.StopThreshold <= 0 {
 		cfg.StopThreshold = 200 * time.Millisecond
+	}
+	if cfg.Resample == nil {
+		cfg.Resample = linearResamplePCM16
 	}
 	ot := &BaseOutputTransport{
 		cfg:      cfg,
@@ -87,6 +100,29 @@ func (ot *BaseOutputTransport) IsBotSpeaking() bool {
 	return ot.speaking
 }
 
+// BufferedBytes returns the number of unplayed PCM16 bytes currently queued for pacing.
+func (ot *BaseOutputTransport) BufferedBytes() int {
+	ot.mu.Lock()
+	defer ot.mu.Unlock()
+	return len(ot.audioBuf)
+}
+
+// PlayedDuration returns the cumulative duration of audio actually transmitted
+// during the current (or most recent) bot speaking utterance.
+func (ot *BaseOutputTransport) PlayedDuration() time.Duration {
+	bytesPerSec := int64(ot.cfg.SampleRate * ot.cfg.NumChannels * 2)
+	if bytesPerSec <= 0 {
+		return 0
+	}
+	b := ot.playedBytes.Load()
+	return time.Duration(b) * time.Second / time.Duration(bytesPerSec)
+}
+
+// ResetPlayedDuration resets the played-audio counter to zero.
+func (ot *BaseOutputTransport) ResetPlayedDuration() {
+	ot.playedBytes.Store(0)
+}
+
 func (ot *BaseOutputTransport) handleFrame(ctx context.Context, frame frames.Frame, dir Direction) error {
 	if dir != Downstream {
 		return ot.PushFrame(ctx, frame, dir)
@@ -96,10 +132,10 @@ func (ot *BaseOutputTransport) handleFrame(ctx context.Context, frame frames.Fra
 		ot.flushPlayback(ctx)
 		return ot.PushFrame(ctx, frame, dir)
 	case *frames.OutputAudioRawFrame:
-		ot.enqueueAudio(f.Audio)
+		ot.enqueueAudio(f.Audio, f.SampleRate)
 		return ot.PushFrame(ctx, frame, dir)
 	case *frames.TTSAudioRawFrame:
-		ot.enqueueAudio(f.Audio)
+		ot.enqueueAudio(f.Audio, f.SampleRate)
 		return ot.PushFrame(ctx, frame, dir)
 	case *frames.OutputImageRawFrame:
 		if ot.cfg.WriteVideo != nil {
@@ -118,14 +154,45 @@ func (ot *BaseOutputTransport) handleFrame(ctx context.Context, frame frames.Fra
 			}
 		}
 		return ot.PushFrame(ctx, frame, dir)
+	case *frames.TransportMessageFrame:
+		if ot.cfg.WriteMessage != nil {
+			if err := ot.cfg.WriteMessage(ctx, f.Message, false); err != nil {
+				_ = ot.PushError(ctx, "output transport message write failed", err, false)
+			}
+		}
+		return ot.PushFrame(ctx, frame, dir)
+	case *frames.TransportMessageUrgentFrame:
+		if ot.cfg.WriteMessage != nil {
+			if err := ot.cfg.WriteMessage(ctx, f.Message, true); err != nil {
+				_ = ot.PushError(ctx, "output transport urgent message write failed", err, false)
+			}
+		}
+		return ot.PushFrame(ctx, frame, dir)
+	case *frames.DTMFOutputFrame:
+		if ot.cfg.WriteDTMF != nil {
+			if err := ot.cfg.WriteDTMF(ctx, f.Digit); err != nil {
+				_ = ot.PushError(ctx, "output transport dtmf write failed", err, false)
+			}
+		}
+		return ot.PushFrame(ctx, frame, dir)
+	case *frames.EndFrame:
+		if ot.cfg.OnEnd != nil {
+			_ = ot.cfg.OnEnd(ctx)
+		}
+		return ot.PushFrame(ctx, frame, dir)
 	default:
 		return ot.PushFrame(ctx, frame, dir)
 	}
 }
 
-func (ot *BaseOutputTransport) enqueueAudio(pcm []byte) {
+func (ot *BaseOutputTransport) enqueueAudio(pcm []byte, sampleRate int) {
 	if len(pcm) == 0 {
 		return
+	}
+	if sampleRate > 0 && sampleRate != ot.cfg.SampleRate && ot.cfg.Resample != nil {
+		if resampled, err := ot.cfg.Resample(pcm, sampleRate, ot.cfg.SampleRate); err == nil && len(resampled) > 0 {
+			pcm = resampled
+		}
 	}
 	ot.mu.Lock()
 	ot.audioBuf = append(ot.audioBuf, pcm...)
@@ -203,8 +270,14 @@ func (ot *BaseOutputTransport) paceLoop(ctx context.Context) {
 			silentFor = 0
 
 			if startedNow {
+				ot.playedBytes.Store(0)
 				_ = ot.PushFrame(ctx, frames.NewBotStartedSpeakingFrame(), Upstream)
 				_ = ot.PushFrame(ctx, frames.NewBotStartedSpeakingFrame(), Downstream)
+			}
+			ot.playedBytes.Add(int64(len(chunk)))
+
+			if ot.cfg.Mixer != nil {
+				chunk = ot.cfg.Mixer(chunk)
 			}
 			if ot.cfg.WriteAudio != nil {
 				if err := ot.cfg.WriteAudio(ctx, chunk, ot.cfg.SampleRate, ot.cfg.NumChannels); err != nil && ctx.Err() == nil {
@@ -213,4 +286,29 @@ func (ot *BaseOutputTransport) paceLoop(ctx context.Context) {
 			}
 		}
 	}
+}
+
+func linearResamplePCM16(pcm []byte, inRate, outRate int) ([]byte, error) {
+	if inRate == outRate || len(pcm) < 2 {
+		cp := make([]byte, len(pcm))
+		copy(cp, pcm)
+		return cp, nil
+	}
+	inSamples := len(pcm) / 2
+	outSamples := int(math.Round(float64(inSamples) * float64(outRate) / float64(inRate)))
+	if outSamples <= 0 {
+		return nil, nil
+	}
+	out := make([]byte, outSamples*2)
+	ratio := float64(inRate) / float64(outRate)
+	for i := range outSamples {
+		pos := float64(i) * ratio
+		idx := int(pos)
+		frac := pos - float64(idx)
+		s0 := float64(int16(binary.LittleEndian.Uint16(pcm[min(idx, inSamples-1)*2:])))
+		s1 := float64(int16(binary.LittleEndian.Uint16(pcm[min(idx+1, inSamples-1)*2:])))
+		v := int16(math.Round(s0 + (s1-s0)*frac))
+		binary.LittleEndian.PutUint16(out[i*2:], uint16(v))
+	}
+	return out, nil
 }

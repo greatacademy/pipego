@@ -64,6 +64,9 @@ func (g *SpeculationGate) handleFrame(ctx context.Context, frame frames.Frame, d
 		return g.PushFrame(ctx, frame, dir)
 	}
 	switch frame.(type) {
+	case *EagerUserTurnStoppedFrame:
+		g.BeginSpeculation()
+		return g.PushFrame(ctx, frame, dir)
 	case *frames.InterruptionFrame, *frames.UserStartedSpeakingFrame:
 		g.Discard()
 		return g.PushFrame(ctx, frame, dir)
