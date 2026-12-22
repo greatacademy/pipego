@@ -7,7 +7,8 @@
 | 文档 | 内容 |
 | :--- | :--- |
 | [docs/architecture.zh-CN.md](docs/architecture.zh-CN.md) | 定位与原则、可行性分析、Go + Rust 混用架构、技术选型、目录结构、依赖规则与路线图 |
-| [docs/parity.zh-CN.md](docs/parity.zh-CN.md) | Pipecat → PipeGo 功能与测试对照矩阵 |
+| [docs/pipecat-parity.zh-CN.md](docs/pipecat-parity.zh-CN.md) | Pipecat（`v1.19.0`）→ PipeGo 功能与测试对照矩阵 |
+| [docs/livekit-inspirations.zh-CN.md](docs/livekit-inspirations.zh-CN.md) | 参考 LiveKit（`v1.14.1`）与 LiveKit Agents（`livekit-agents@1.9.6`）的架构与工程借鉴设计 |
 
 ## 项目概览
 
@@ -59,7 +60,7 @@ pnpm nx show projects                                 # 列出自动推断的项
 
 ## 文档
 - `docs/` 下文档以英文为主（`x.md`），并附简体中文参照（`x.zh-CN.md`），两者均以语言切换行开头，在同一提交中同步更新。
-- 每移植一项 Pipecat 功能或测试用例，同步更新 [docs/parity.md](docs/parity.md) 与 [docs/parity.zh-CN.md](docs/parity.zh-CN.md)。
+- 每移植一项 Pipecat 功能或测试用例，同步更新 [docs/pipecat-parity.md](docs/pipecat-parity.md) 与 [docs/pipecat-parity.zh-CN.md](docs/pipecat-parity.zh-CN.md)。
 
 ## 提交
 - 使用 Conventional Commits（`feat(frames): ...`、`fix(pipeline): ...`、`docs: ...`）；每次提交只包含一个逻辑变更。

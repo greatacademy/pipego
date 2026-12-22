@@ -1,10 +1,14 @@
 # Pipecat → PipeGo Feature & Test Parity
 
-> English | [简体中文](parity.zh-CN.md)
+> English | [简体中文](pipecat-parity.zh-CN.md)
 
-> Related: [Architecture Blueprint](architecture.md) · [AGENTS.md](../AGENTS.md)
+> Related: [Architecture Blueprint](architecture.md) · [LiveKit & LiveKit Agents Inspirations](livekit-inspirations.md) · [AGENTS.md](../AGENTS.md)
 
 This matrix tracks complete subsystem and unit-test parity between upstream [Pipecat](https://github.com/pipecat-ai/pipecat) and **PipeGo**.
+
+| Upstream Reference | Repository | Release / Tag | Commit |
+| :--- | :--- | :--- | :--- |
+| **Pipecat** | `https://github.com/pipecat-ai/pipecat` | `v1.19.0` (2026-12-17) | `a354ccace26507d6b9d7f6602e6c38562ae79703` |
 
 Status legend:
 * `Done`: Full subsystem semantics implemented and upstream unit tests ported.

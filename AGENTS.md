@@ -7,7 +7,8 @@ This file is the working guide for AI coding agents and contributors in the Pipe
 | Document | Contents |
 | :--- | :--- |
 | [docs/architecture.md](docs/architecture.md) | Positioning, feasibility, Go + Rust hybrid architecture, tech stack, repo layout, dependency rules, roadmap |
-| [docs/parity.md](docs/parity.md) | Pipecat → PipeGo feature and test parity matrix |
+| [docs/pipecat-parity.md](docs/pipecat-parity.md) | Pipecat (`v1.19.0`) → PipeGo feature and test parity matrix |
+| [docs/livekit-inspirations.md](docs/livekit-inspirations.md) | Production mechanisms and patterns inspired by LiveKit (`v1.14.1`) and LiveKit Agents (`livekit-agents@1.9.6`) |
 
 ## Project Overview
 
@@ -59,7 +60,7 @@ Every Go module works standalone without Nx: `cd libs/frames && go test -race ./
 
 ## Documentation
 - Documentation under `docs/` is written in English first (`x.md`), accompanied by a Simplified Chinese reference (`x.zh-CN.md`), both starting with a language-switcher line. Update both in the same commit.
-- Update [docs/parity.md](docs/parity.md) and [docs/parity.zh-CN.md](docs/parity.zh-CN.md) whenever a Pipecat feature or test suite is ported.
+- Update [docs/pipecat-parity.md](docs/pipecat-parity.md) and [docs/pipecat-parity.zh-CN.md](docs/pipecat-parity.zh-CN.md) whenever a Pipecat feature or test suite is ported.
 
 ## Commits
 - Use Conventional Commits (`feat(frames): ...`, `fix(pipeline): ...`, `docs: ...`); one logical change per commit.

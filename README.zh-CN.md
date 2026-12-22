@@ -7,6 +7,8 @@
 ## 文档
 
 - [架构与可行性蓝图](docs/architecture.zh-CN.md)
+- [Pipecat 功能与测试对照表](docs/pipecat-parity.zh-CN.md)
+- [LiveKit 与 LiveKit Agents 借鉴设计](docs/livekit-inspirations.zh-CN.md)
 - [AI 代理与开发者指南](AGENTS.zh-CN.md)
 
 ## 开发环境快速开始

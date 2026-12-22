@@ -7,6 +7,8 @@ An open-source, high-concurrency, low-latency Go framework and runtime for real-
 ## Documentation
 
 - [Architecture & Feasibility Blueprint](docs/architecture.md)
+- [Pipecat Feature & Test Parity](docs/pipecat-parity.md)
+- [LiveKit & LiveKit Agents Inspirations](docs/livekit-inspirations.md)
 - [Agent & Contributor Guide](AGENTS.md)
 
 ## Quick Start (Development)

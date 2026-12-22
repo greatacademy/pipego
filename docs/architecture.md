@@ -2,7 +2,7 @@
 
 > English | [简体中文](architecture.zh-CN.md)
 
-> Related: [Feature & Test Parity](parity.md) · [AGENTS.md](../AGENTS.md)
+> Related: [Pipecat Parity Matrix](pipecat-parity.md) · [LiveKit & LiveKit Agents Inspirations](livekit-inspirations.md) · [AGENTS.md](../AGENTS.md)
 
 > PipeGo is an open-source, high-concurrency, low-latency Go framework and runtime for real-time voice and multimodal conversational AI agents. Inspired by [Pipecat](https://github.com/pipecat-ai/pipecat) and modeled on the multi-module engineering conventions of `tanvo`, PipeGo implements the complete modern real-time agent architecture on a **Go (`CGO_ENABLED=0`) + targeted Rust** stack.
 

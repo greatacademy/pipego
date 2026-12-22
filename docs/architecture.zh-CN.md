@@ -2,7 +2,7 @@
 
 > [English](architecture.md) | 简体中文
 
-> 相关文档：[功能与测试对照表](parity.zh-CN.md) · [AGENTS.zh-CN.md](../AGENTS.zh-CN.md)
+> 相关文档：[Pipecat 功能与测试对照表](pipecat-parity.zh-CN.md) · [LiveKit 与 LiveKit Agents 借鉴设计](livekit-inspirations.zh-CN.md) · [AGENTS.zh-CN.md](../AGENTS.zh-CN.md)
 
 > PipeGo 是面向实时语音与多模态对话式 AI Agent 的开源、高并发、低延迟 Go 框架与运行时。它受 [Pipecat](https://github.com/pipecat-ai/pipecat) 启发，参考 `tanvo` 的多模块工程规范，在现代 **Go（`CGO_ENABLED=0`）+ 精准混用 Rust** 技术栈上完整构建实时 Agent 运行时体系。
 

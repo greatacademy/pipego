@@ -1,10 +1,14 @@
 # Pipecat → PipeGo 功能与测试对照表
 
-> [English](parity.md) | 简体中文
+> [English](pipecat-parity.md) | 简体中文
 
-> 相关文档：[架构蓝图](architecture.zh-CN.md) · [AGENTS.zh-CN.md](../AGENTS.zh-CN.md)
+> 相关文档：[架构蓝图](architecture.zh-CN.md) · [LiveKit 与 LiveKit Agents 借鉴设计](livekit-inspirations.zh-CN.md) · [AGENTS.zh-CN.md](../AGENTS.zh-CN.md)
 
 本表跟踪上游 [Pipecat](https://github.com/pipecat-ai/pipecat) 与 **PipeGo** 之间全量核心子系统及单元测试的对齐进度。
+
+| 上游参考项目 | 仓库地址 | 参考版本 / Tag | Commit |
+| :--- | :--- | :--- | :--- |
+| **Pipecat** | `https://github.com/pipecat-ai/pipecat` | `v1.19.0`（2026-12-17） | `a354ccace26507d6b9d7f6602e6c38562ae79703` |
 
 状态说明：
 * `已完成`：子系统完整语义已实现，上游核心单元测试已移植通过。
