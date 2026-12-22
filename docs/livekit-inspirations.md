@@ -143,19 +143,19 @@ Record the exact upstream releases inspected here so future version upgrades can
 
 ## 3. Prioritized Adoption Roadmap for PipeGo
 
-| Priority | Mechanism | Upstream Source | PipeGo Target Module(s) | Status |
+| Priority | Mechanism | Upstream Source | PipeGo Implementation | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **P0** | False Interruption pause/resume + backchannel boundary | `livekit/agents` `voice/turn.py` | `libs/turns`, `libs/pipeline` | Planned |
-| **P0** | Multi-provider `FallbackAdapter` (`FirstTokenTimeout`, `Sticky`, recovery probes) | `livekit/agents` `{llm,stt,tts}/fallback_adapter.py` | `libs/pipeline`, `libs/providers/*` | Planned |
-| **P0** | Worker `LoadFunc`, NATS Queue Group dispatch, `Drain()`, 30s health grace | `livekit/livekit` `pkg/agent/`, `livekit/agents` `worker.py` | `libs/worker`, `libs/bus/nats`, `apps/pipego` | Planned |
-| **P0** | `BoundedSet` for observer/recorder dedup + Protobuf `DecodeBudget` | `livekit/livekit` `pkg/utils/protobudget.go`, `livekit/agents` `utils/bounded_dict.py` | `libs/bus`, `libs/rtvi`, `libs/eval`, `libs/pipeline` | Planned |
-| **P1** | Audio-budget `SentenceStreamPacer` for TTS | `livekit/agents` `tts/stream_pacer.py` | `libs/llm`, `libs/pipeline` | Planned |
-| **P1** | Pre-warmed `ConnectionPool[T]` with invalidation versioning | `livekit/agents` `utils/connection_pool.py` | `libs/providers/*` | Planned |
-| **P1** | Dynamic EMA endpointing, bounded `SpeculationGate` retries, `UserTurnLimit` | `livekit/agents` `voice/turn.py` | `libs/turns` | Planned |
-| **P1** | Runtime `GuardrailProcessor` (`Block` / `Steer` on user/sentence/turn hooks) | `livekit/agents` `beta/guardrail.py` | `libs/classifiers`, `libs/llm` | Planned |
-| **P2** | Equal-power fade `BackgroundAudioPlayer` + dwell-aware `FillerScheduler` | `livekit/agents` `voice/{background_audio,filler_scheduler}.py` | `libs/audio`, `libs/llm` | Planned |
-| **P2** | Monotonic `JobAttempt` fencing + per-job scoped tokens | `livekit/livekit` `pkg/agent/{worker,jobtoken}.go` | `libs/worker`, `libs/proto` | Planned |
-| **P2** | `TypedOpsQueue[T]` ring-buffer queues + Opus RED / playout-delay | `livekit/livekit` `pkg/utils/opsqueue.go`, `pkg/sfu/` | `libs/pipeline`, `libs/transports/webrtc` | Planned |
-| **P2** | Unified `SessionReport` + granular `RecordingOptions` / redaction | `livekit/agents` `voice/{report,agent_session}.py` | `libs/eval`, `libs/audio`, `libs/otel` | Planned |
+| **P0** | False Interruption pause/resume + backchannel boundary | `livekit/agents` `voice/turn.py` | `libs/turns/livekit_turns.go`, `libs/pipeline/output_transport.go` | Done |
+| **P0** | Multi-provider `FallbackAdapter` (`FirstTokenTimeout`, `Sticky`, recovery probes) | `livekit/agents` `{llm,stt,tts}/fallback_adapter.py` | `libs/pipeline/fallback.go` | Done |
+| **P0** | Worker load smoothing, NATS Queue Group dispatch, `StartDraining()`, 30s health grace | `livekit/livekit` `pkg/agent/`, `livekit/agents` `worker.py` | `libs/worker/dispatch.go`, `libs/bus/nats/nats.go`, `apps/pipego/serve.go` | Done |
+| **P0** | `BoundedSet` for observer/recorder dedup + Protobuf `DecodeBudget` | `livekit/livekit` `pkg/utils/protobudget.go`, `livekit/agents` `utils/bounded_dict.py` | `libs/pipeline/ring_utils.go`, `libs/bus/budget.go`, `libs/rtvi/rtvi.go`, `libs/eval/suite.go` | Done |
+| **P1** | Audio-budget `SentenceStreamPacer` for TTS | `livekit/agents` `tts/stream_pacer.py` | `libs/llm/stream_pacer.go`, `libs/pipeline/output_transport.go` | Done |
+| **P1** | Pre-warmed `ConnectionPool[T]` with invalidation versioning | `livekit/agents` `utils/connection_pool.py` | `libs/pipeline/conn_pool.go` | Done |
+| **P1** | Dynamic EMA endpointing, bounded `SpeculationGate` retries, `UserTurnLimit` | `livekit/agents` `voice/turn.py` | `libs/turns/livekit_turns.go`, `libs/turns/speculation.go` | Done |
+| **P1** | Runtime `GuardrailProcessor` (`Block` / `Steer` on user/sentence/turn hooks) | `livekit/agents` `beta/guardrail.py` | `libs/llm/guardrail.go` | Done |
+| **P2** | Equal-power fade `BackgroundAudioPlayer` + dwell-aware `FillerScheduler` | `livekit/agents` `voice/{background_audio,filler_scheduler}.py` | `libs/audio/background_audio.go`, `libs/llm/filler.go` | Done |
+| **P2** | Monotonic `JobAttempt` fencing + per-job scoped tokens | `livekit/livekit` `pkg/agent/{worker,jobtoken}.go` | `libs/worker/dispatch.go`, `libs/proto/pipego/bus/v1/bus.proto`, `libs/bus/codec.go` | Done |
+| **P2** | `TypedOpsQueue[T]` ring-buffer queues + Opus RED / playout-delay | `livekit/livekit` `pkg/utils/opsqueue.go`, `pkg/sfu/` | `libs/pipeline/ring_utils.go`, `libs/transports/webrtc/red_playout.go` | Done |
+| **P2** | Unified `SessionReport` + granular `RecordingOptions` / PII redaction + fluent `ExpectEvents` | `livekit/agents` `voice/{report,agent_session,run_result}.py` | `libs/eval/session_report.go` | Done |
 | **Done** | Shared per-node local ML runtime (`NativeRuntime` / compiled WASM) | `livekit/agents` `ipc/inference_proc_executor.py` | `libs/smartturn/go`, `libs/dsp/go` | Done |
 | **Done** | Word-aligned playout interruption truncation | `livekit/agents` `voice/agent_activity.py` | `libs/llm` | Done |

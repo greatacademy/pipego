@@ -143,19 +143,19 @@
 
 ## 3. PipeGo 借鉴落地优先级矩阵
 
-| 优先级 | 借鉴机制 | 上游来源 | PipeGo 目标模块 | 状态 |
+| 优先级 | 借鉴机制 | 上游来源 | PipeGo 落地实现 | 状态 |
 | :--- | :--- | :--- | :--- | :--- |
-| **P0** | 虚假打断暂停/恢复 + 反馈词边界 | `livekit/agents` `voice/turn.py` | `libs/turns`、`libs/pipeline` | 计划中 |
-| **P0** | 多服务商 `FallbackAdapter`（`FirstTokenTimeout`、`Sticky`、恢复探测） | `livekit/agents` `{llm,stt,tts}/fallback_adapter.py` | `libs/pipeline`、`libs/providers/*` | 计划中 |
-| **P0** | Worker `LoadFunc`、NATS Queue Group 派单、`Drain()`、30s 健康宽限 | `livekit/livekit` `pkg/agent/`、`livekit/agents` `worker.py` | `libs/worker`、`libs/bus/nats`、`apps/pipego` | 计划中 |
-| **P0** | 观测器有界去重 `BoundedSet` + Protobuf `DecodeBudget` | `livekit/livekit` `pkg/utils/protobudget.go`、`livekit/agents` `utils/bounded_dict.py` | `libs/bus`、`libs/rtvi`、`libs/eval`、`libs/pipeline` | 计划中 |
-| **P1** | 音频余量驱动 TTS `SentenceStreamPacer` | `livekit/agents` `tts/stream_pacer.py` | `libs/llm`、`libs/pipeline` | 计划中 |
-| **P1** | 带失效版本号的预热 `ConnectionPool[T]` | `livekit/agents` `utils/connection_pool.py` | `libs/providers/*` | 计划中 |
-| **P1** | 动态 EMA 端点延迟、有界 `SpeculationGate` 重试、`UserTurnLimit` | `livekit/agents` `voice/turn.py` | `libs/turns` | 计划中 |
-| **P1** | 运行时 `GuardrailProcessor`（用户/单句/轮次三级阻断与引导） | `livekit/agents` `beta/guardrail.py` | `libs/classifiers`、`libs/llm` | 计划中 |
-| **P2** | 等功率淡入淡出 `BackgroundAudioPlayer` + 驻留感知 `FillerScheduler` | `livekit/agents` `voice/{background_audio,filler_scheduler}.py` | `libs/audio`、`libs/llm` | 计划中 |
-| **P2** | 单调 `JobAttempt` 栅栏 + 单任务短时效令牌 | `livekit/livekit` `pkg/agent/{worker,jobtoken}.go` | `libs/worker`、`libs/proto` | 计划中 |
-| **P2** | `TypedOpsQueue[T]` 环形队列 + Opus RED / playout-delay | `livekit/livekit` `pkg/utils/opsqueue.go`、`pkg/sfu/` | `libs/pipeline`、`libs/transports/webrtc` | 计划中 |
-| **P2** | 统一 `SessionReport` + 细粒度 `RecordingOptions` / 脱敏 | `livekit/agents` `voice/{report,agent_session}.py` | `libs/eval`、`libs/audio`、`libs/otel` | 计划中 |
+| **P0** | 虚假打断暂停/恢复 + 反馈词边界 | `livekit/agents` `voice/turn.py` | `libs/turns/livekit_turns.go`、`libs/pipeline/output_transport.go` | 已完成 |
+| **P0** | 多服务商 `FallbackAdapter`（`FirstTokenTimeout`、`Sticky`、恢复探测） | `livekit/agents` `{llm,stt,tts}/fallback_adapter.py` | `libs/pipeline/fallback.go` | 已完成 |
+| **P0** | Worker 负载平滑、NATS Queue Group 派单、`StartDraining()`、30s 健康宽限 | `livekit/livekit` `pkg/agent/`、`livekit/agents` `worker.py` | `libs/worker/dispatch.go`、`libs/bus/nats/nats.go`、`apps/pipego/serve.go` | 已完成 |
+| **P0** | 观测器有界去重 `BoundedSet` + Protobuf `DecodeBudget` | `livekit/livekit` `pkg/utils/protobudget.go`、`livekit/agents` `utils/bounded_dict.py` | `libs/pipeline/ring_utils.go`、`libs/bus/budget.go`、`libs/rtvi/rtvi.go`、`libs/eval/suite.go` | 已完成 |
+| **P1** | 音频余量驱动 TTS `SentenceStreamPacer` | `livekit/agents` `tts/stream_pacer.py` | `libs/llm/stream_pacer.go`、`libs/pipeline/output_transport.go` | 已完成 |
+| **P1** | 带失效版本号的预热 `ConnectionPool[T]` | `livekit/agents` `utils/connection_pool.py` | `libs/pipeline/conn_pool.go` | 已完成 |
+| **P1** | 动态 EMA 端点延迟、有界 `SpeculationGate` 重试、`UserTurnLimit` | `livekit/agents` `voice/turn.py` | `libs/turns/livekit_turns.go`、`libs/turns/speculation.go` | 已完成 |
+| **P1** | 运行时 `GuardrailProcessor`（用户/单句/轮次三级阻断与引导） | `livekit/agents` `beta/guardrail.py` | `libs/llm/guardrail.go` | 已完成 |
+| **P2** | 等功率淡入淡出 `BackgroundAudioPlayer` + 驻留感知 `FillerScheduler` | `livekit/agents` `voice/{background_audio,filler_scheduler}.py` | `libs/audio/background_audio.go`、`libs/llm/filler.go` | 已完成 |
+| **P2** | 单调 `JobAttempt` 栅栏 + 单任务短时效令牌 | `livekit/livekit` `pkg/agent/{worker,jobtoken}.go` | `libs/worker/dispatch.go`、`libs/proto/pipego/bus/v1/bus.proto`、`libs/bus/codec.go` | 已完成 |
+| **P2** | `TypedOpsQueue[T]` 环形队列 + Opus RED / playout-delay | `livekit/livekit` `pkg/utils/opsqueue.go`、`pkg/sfu/` | `libs/pipeline/ring_utils.go`、`libs/transports/webrtc/red_playout.go` | 已完成 |
+| **P2** | 统一 `SessionReport` + 细粒度 `RecordingOptions` / PII 脱敏 + 链式 `ExpectEvents` | `livekit/agents` `voice/{report,agent_session,run_result}.py` | `libs/eval/session_report.go` | 已完成 |
 | **已完成** | 节点级共享本地 ML 运行时（`NativeRuntime` / 编译期 WASM） | `livekit/agents` `ipc/inference_proc_executor.py` | `libs/smartturn/go`、`libs/dsp/go` | 已完成 |
 | **已完成** | 基于词级已播时长的打断上下文精准截断 | `livekit/agents` `voice/agent_activity.py` | `libs/llm` | 已完成 |
