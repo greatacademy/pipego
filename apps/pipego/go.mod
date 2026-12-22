@@ -27,6 +27,7 @@ require (
 	github.com/greatacademy/pipego/libs/transports/webrtc v0.0.0
 	github.com/greatacademy/pipego/libs/transports/websocket v0.0.0
 	github.com/greatacademy/pipego/libs/turns v0.0.0
+	github.com/greatacademy/pipego/libs/worker v0.0.0
 	github.com/spf13/cobra v1.9.1
 	gopkg.in/yaml.v3 v3.0.1
 )
@@ -39,6 +40,8 @@ require (
 	github.com/gobwas/pool v0.2.1 // indirect
 	github.com/gobwas/ws v1.3.2 // indirect
 	github.com/google/uuid v1.6.0 // indirect
+	github.com/greatacademy/pipego/libs/bus v0.0.0 // indirect
+	github.com/greatacademy/pipego/libs/proto v0.0.0 // indirect
 	github.com/icholy/digest v1.1.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/pion/datachannel v1.5.10 // indirect
@@ -63,6 +66,7 @@ require (
 	golang.org/x/crypto v0.37.0 // indirect
 	golang.org/x/net v0.39.0 // indirect
 	golang.org/x/sys v0.44.0 // indirect
+	google.golang.org/protobuf v1.36.11 // indirect
 )
 
 replace (
@@ -92,3 +96,7 @@ replace (
 	github.com/greatacademy/pipego/libs/transports/websocket => ../../libs/transports/websocket
 	github.com/greatacademy/pipego/libs/turns => ../../libs/turns
 )
+
+replace github.com/greatacademy/pipego/libs/worker => ../../libs/worker
+
+replace github.com/greatacademy/pipego/libs/bus => ../../libs/bus

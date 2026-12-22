@@ -150,6 +150,7 @@ type BusEnvelope struct {
 	Timestamp     *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=timestamp" json:"timestamp,omitempty"`
 	Payload       []byte                 `protobuf:"bytes,9,opt,name=payload" json:"payload,omitempty"`
 	ErrorMessage  *string                `protobuf:"bytes,10,opt,name=error_message,json=errorMessage" json:"error_message,omitempty"`
+	Attempt       *int64                 `protobuf:"varint,11,opt,name=attempt" json:"attempt,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -252,6 +253,13 @@ func (x *BusEnvelope) GetErrorMessage() string {
 		return *x.ErrorMessage
 	}
 	return ""
+}
+
+func (x *BusEnvelope) GetAttempt() int64 {
+	if x != nil && x.Attempt != nil {
+		return *x.Attempt
+	}
+	return 0
 }
 
 // FrameWire serializes core pipeline frames across process boundaries.
@@ -367,7 +375,7 @@ var File_pipego_bus_v1_bus_proto protoreflect.FileDescriptor
 
 const file_pipego_bus_v1_bus_proto_rawDesc = "" +
 	"\n" +
-	"\x17pipego/bus/v1/bus.proto\x12\rpipego.bus.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xe4\x02\n" +
+	"\x17pipego/bus/v1/bus.proto\x12\rpipego.bus.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xfe\x02\n" +
 	"\vBusEnvelope\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12.\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1a.pipego.bus.v1.MessageKindR\x04kind\x12:\n" +
@@ -379,7 +387,8 @@ const file_pipego_bus_v1_bus_proto_rawDesc = "" +
 	"\ttimestamp\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\ttimestamp\x12\x18\n" +
 	"\apayload\x18\t \x01(\fR\apayload\x12#\n" +
 	"\rerror_message\x18\n" +
-	" \x01(\tR\ferrorMessage\"\x84\x02\n" +
+	" \x01(\tR\ferrorMessage\x12\x18\n" +
+	"\aattempt\x18\v \x01(\x03R\aattempt\"\x84\x02\n" +
 	"\tFrameWire\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12$\n" +

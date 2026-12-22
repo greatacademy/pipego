@@ -38,6 +38,7 @@ import (
 	webrtctransport "github.com/greatacademy/pipego/libs/transports/webrtc"
 	wstransport "github.com/greatacademy/pipego/libs/transports/websocket"
 	"github.com/greatacademy/pipego/libs/turns"
+	"github.com/greatacademy/pipego/libs/worker"
 )
 
 func buildSerializer(name string) (wstransport.FrameSerializer, error) {
@@ -317,9 +318,20 @@ func resolveWebRTCCodec(name string) audio.AudioCodec {
 	}
 }
 
-// NewServeHandler builds an HTTP ServeMux exposing /healthz, /ws (WebSocket/RTVI/telephony),
-// and SmallWebRTC endpoints (POST /api/offer, PATCH /api/offer Trickle ICE, GET /webrtc-ui).
+// NewServeHandler builds an HTTP ServeMux exposing /healthz, /readyz, /ws
+// (WebSocket/RTVI/telephony), and SmallWebRTC endpoints (POST /api/offer,
+// PATCH /api/offer Trickle ICE, GET /webrtc-ui).
 func NewServeHandler(cfg BotConfig) (http.Handler, error) {
+	return NewServeHandlerWithHealth(cfg, worker.NewWorkerHealth(worker.DefaultHealthGracePeriod, 0.85))
+}
+
+// NewServeHandlerWithHealth builds the HTTP handler backed by the supplied
+// WorkerHealth tracker for Kubernetes liveness (/healthz with reconnect grace)
+// and readiness (/readyz with load-threshold and draining gates).
+func NewServeHandlerWithHealth(cfg BotConfig, health *worker.WorkerHealth) (http.Handler, error) {
+	if health == nil {
+		health = worker.NewWorkerHealth(worker.DefaultHealthGracePeriod, 0.85)
+	}
 	if _, err := buildSerializer(cfg.Transport); err != nil {
 		return nil, err
 	}
@@ -335,16 +347,40 @@ func NewServeHandler(cfg BotConfig) (http.Handler, error) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		now := time.Now()
+		healthy := health.IsHealthy(now)
 		w.Header().Set("Content-Type", "application/json")
+		status := "ok"
+		if !healthy {
+			status = "unhealthy"
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status":    "ok",
+			"status":    status,
 			"version":   version,
+			"draining":  health.IsDraining(),
+			"load":      health.Load(),
 			"transport": cfg.Transport,
 			"stt":       cfg.STT,
 			"llm":       cfg.LLM,
 			"tts":       cfg.TTS,
 			"vad":       cfg.VADEnabled,
 			"smartturn": cfg.SmartTurnEnabled,
+		})
+	})
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+		now := time.Now()
+		ready := health.AcceptingJobs(now)
+		w.Header().Set("Content-Type", "application/json")
+		status := "ready"
+		if !ready {
+			status = "not_ready"
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":   status,
+			"draining": health.IsDraining(),
+			"load":     health.Load(),
 		})
 	})
 
@@ -460,7 +496,8 @@ func runAgentWithConfig(ctx context.Context, cfg BotConfig) error {
 		return p.Stop(context.Background())
 
 	default:
-		handler, err := NewServeHandler(cfg)
+		health := worker.NewWorkerHealth(worker.DefaultHealthGracePeriod, 0.85)
+		handler, err := NewServeHandlerWithHealth(cfg, health)
 		if err != nil {
 			return err
 		}
@@ -471,6 +508,7 @@ func runAgentWithConfig(ctx context.Context, cfg BotConfig) error {
 		}
 		go func() {
 			<-ctx.Done()
+			health.StartDraining()
 			shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			_ = srv.Shutdown(shutCtx)

@@ -25,6 +25,7 @@ func EncodeMessage(msg Message) ([]byte, error) {
 		Target:   proto.String(msg.Target),
 		JobId:    proto.String(msg.JobID),
 		JobName:  proto.String(msg.JobName),
+		Attempt:  proto.Int64(msg.Attempt),
 	}
 	if !msg.Timestamp.IsZero() {
 		env.Timestamp = timestamppb.New(msg.Timestamp)
@@ -72,6 +73,7 @@ func DecodeMessage(data []byte) (Message, error) {
 		Target:   env.GetTarget(),
 		JobID:    env.GetJobId(),
 		JobName:  env.GetJobName(),
+		Attempt:  env.GetAttempt(),
 	}
 	if ts := env.GetTimestamp(); ts != nil {
 		msg.Timestamp = ts.AsTime()

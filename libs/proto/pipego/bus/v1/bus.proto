@@ -35,6 +35,7 @@ message BusEnvelope {
   google.protobuf.Timestamp timestamp = 8;
   bytes payload = 9;
   string error_message = 10;
+  int64 attempt = 11;
 }
 
 // FrameWire serializes core pipeline frames across process boundaries.

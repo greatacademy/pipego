@@ -11,14 +11,19 @@ import (
 
 func TestProtobufDecodeBudgetEnforcement(t *testing.T) {
 	msg := bus.NewMessage(bus.KindJobRequest, "planner", "worker-1", map[string]any{"k": "v"})
+	msg.Attempt = 1700000042
 	raw, err := bus.EncodeMessage(msg)
 	if err != nil {
 		t.Fatalf("EncodeMessage: %v", err)
 	}
 
-	// Valid under default budget.
-	if _, err := bus.DecodeMessageBounded(raw, bus.DefaultDecodeBudget()); err != nil {
+	// Valid under default budget, preserving monotonic Attempt field.
+	decoded, err := bus.DecodeMessageBounded(raw, bus.DefaultDecodeBudget())
+	if err != nil {
 		t.Fatalf("DecodeMessageBounded valid: %v", err)
+	}
+	if decoded.Attempt != 1700000042 {
+		t.Fatalf("Attempt = %d, want 1700000042", decoded.Attempt)
 	}
 
 	// Exceeding MaxBytes rejected with ErrMessageComplexity.
