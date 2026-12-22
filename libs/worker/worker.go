@@ -301,8 +301,9 @@ func (w *BaseWorker) handleBusMessage(ctx context.Context, msg bus.Message) erro
 			default:
 			}
 		}
-	case bus.KindFrame, bus.KindJobCancel:
-		// Handled by specialized workers or bridges.
+	case bus.KindFrame, bus.KindJobCancel,
+		bus.KindUIEvent, bus.KindUIStateUpdate, bus.KindUIAction, bus.KindUIToast:
+		// Handled by specialized workers, UI channels, or bridges.
 	}
 	return nil
 }

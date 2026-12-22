@@ -211,6 +211,23 @@ func (c *Context) RegisterTool(tool Tool) {
 	c.tools[tool.Schema.Name] = tool
 }
 
+// UnregisterTool removes a previously registered tool by name.
+func (c *Context) UnregisterTool(name string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, exists := c.tools[name]; !exists {
+		return
+	}
+	delete(c.tools, name)
+	filtered := c.toolList[:0]
+	for _, n := range c.toolList {
+		if n != name {
+			filtered = append(filtered, n)
+		}
+	}
+	c.toolList = filtered
+}
+
 // ToolSchemas returns all registered tool schemas in registration order.
 func (c *Context) ToolSchemas() []ToolSchema {
 	c.mu.RLock()

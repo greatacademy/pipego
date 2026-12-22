@@ -90,6 +90,12 @@ func DecodeMessage(data []byte) (Message, error) {
 				return Message{}, fmt.Errorf("unmarshal bus payload: %w", err)
 			}
 			msg.Payload = v
+			if msg.Kind == "" {
+				if ui, ok := ExtractUIPayload(msg); ok && ui.UIKind != "" {
+					msg.Kind = ui.UIKind
+					msg.Payload = ui
+				}
+			}
 		}
 	}
 	return msg, nil
@@ -205,6 +211,8 @@ func kindToProto(k Kind) busv1.MessageKind {
 		return busv1.MessageKind_MESSAGE_KIND_JOB_RESULT
 	case KindJobCancel:
 		return busv1.MessageKind_MESSAGE_KIND_JOB_CANCEL
+	case KindUIEvent, KindUIStateUpdate, KindUIAction, KindUIToast:
+		return busv1.MessageKind_MESSAGE_KIND_UNSPECIFIED
 	default:
 		return busv1.MessageKind_MESSAGE_KIND_UNSPECIFIED
 	}

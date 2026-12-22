@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 
 	"github.com/greatacademy/pipego/libs/frames"
 	"github.com/greatacademy/pipego/libs/llm"
@@ -31,9 +32,11 @@ const (
 	ActionTTSSay ActionType = "tts_say"
 	// ActionEndConversation queues an EndFrame to terminate the session gracefully.
 	ActionEndConversation ActionType = "end_conversation"
+	// ActionFunction invokes Action.Handler immediately.
+	ActionFunction ActionType = "function"
 )
 
-// Action is executed before (PreActions) or after (PostActions) a node becomes active.
+// Action is executed before (PreActions) or after (PostActions) a node's turn.
 type Action struct {
 	Type    ActionType
 	Text    string
@@ -41,19 +44,22 @@ type Action struct {
 	Handler func(ctx context.Context, fm *FlowManager) error
 }
 
-// FunctionResult is returned by a NodeFunction handler, optionally specifying the next node.
+// FunctionResult is returned by a NodeFunction handler, specifying either a registered
+// static NextNode name or an on-the-fly dynamic NextNodeConfig (Dynamic Flows).
 type FunctionResult struct {
-	Result   any
-	NextNode string
+	Result         any
+	NextNode       string
+	NextNodeConfig *NodeConfig
 }
 
 // NodeFunction pairs an LLM tool schema with a flow-aware handler.
 type NodeFunction struct {
-	Schema  llm.ToolSchema
-	Handler func(ctx context.Context, args map[string]any, fm *FlowManager) (FunctionResult, error)
+	Schema            llm.ToolSchema
+	CancelOnInterrupt bool
+	Handler           func(ctx context.Context, args map[string]any, fm *FlowManager) (FunctionResult, error)
 }
 
-// NodeConfig declaratively defines one state in a conversational flow.
+// NodeConfig declaratively defines one state in a static or dynamic conversational flow.
 type NodeConfig struct {
 	Name               string
 	RoleMessages       []llm.Message
@@ -73,37 +79,51 @@ type FramePusher interface {
 	QueueFrame(ctx context.Context, frame frames.Frame, dir pipeline.Direction) error
 }
 
-// FlowManager orchestrates multi-stage conversational flows over a shared llm.Context
-// and pipeline FramePusher.
+// FlowManager orchestrates static and dynamic multi-stage conversational flows over
+// a shared llm.Context and pipeline FramePusher, cleanly scoping node functions vs
+// global functions and executing PostActions when a node's response completes.
 type FlowManager struct {
 	lctx       *llm.Context
 	pusher     FramePusher
 	summarizer Summarizer
 
-	mu          sync.Mutex
-	nodes       map[string]NodeConfig
-	currentNode string
-	state       map[string]any
-	actions     map[ActionType]func(ctx context.Context, action Action, fm *FlowManager) error
+	mu                 sync.Mutex
+	nodes              map[string]NodeConfig
+	globalTools        map[string]struct{}
+	activeNodeTools    []string
+	currentNode        string
+	postActionsPending bool
+	dynSeq             atomic.Uint64
+	state              map[string]any
+	actions            map[ActionType]func(ctx context.Context, action Action, fm *FlowManager) error
 }
 
 // NewManager creates a FlowManager bound to lctx and pusher.
 func NewManager(lctx *llm.Context, pusher FramePusher, summarizer Summarizer) *FlowManager {
 	return &FlowManager{
-		lctx:       lctx,
-		pusher:     pusher,
-		summarizer: summarizer,
-		nodes:      make(map[string]NodeConfig),
-		state:      make(map[string]any),
-		actions:    make(map[ActionType]func(ctx context.Context, action Action, fm *FlowManager) error),
+		lctx:        lctx,
+		pusher:      pusher,
+		summarizer:  summarizer,
+		nodes:       make(map[string]NodeConfig),
+		globalTools: make(map[string]struct{}),
+		state:       make(map[string]any),
+		actions:     make(map[ActionType]func(ctx context.Context, action Action, fm *FlowManager) error),
 	}
 }
 
-// RegisterNode adds a declarative NodeConfig to the flow graph.
+// RegisterNode adds a static declarative NodeConfig to the flow graph.
 func (fm *FlowManager) RegisterNode(node NodeConfig) {
 	fm.mu.Lock()
 	fm.nodes[node.Name] = node
 	fm.mu.Unlock()
+}
+
+// RegisterGlobalFunction registers a flow-wide function that persists across all node transitions.
+func (fm *FlowManager) RegisterGlobalFunction(nf NodeFunction) {
+	fm.mu.Lock()
+	fm.globalTools[nf.Schema.Name] = struct{}{}
+	fm.mu.Unlock()
+	fm.registerNodeFunction(nf)
 }
 
 // RegisterAction registers a custom ActionType handler.
@@ -135,28 +155,93 @@ func (fm *FlowManager) CurrentNode() string {
 	return fm.currentNode
 }
 
-// Initialize activates the initial node in the flow.
+// Initialize activates the initial static node in the flow.
 func (fm *FlowManager) Initialize(ctx context.Context, initialNode string) error {
 	return fm.TransitionTo(ctx, initialNode)
 }
 
-// TransitionTo transitions from the current node (running its PostActions) to
-// targetNode (applying its ContextStrategy, registering its Functions, running
-// PreActions, and optionally triggering an immediate LLM response).
+// InitializeDynamic activates a dynamically constructed initial NodeConfig directly.
+func (fm *FlowManager) InitializeDynamic(ctx context.Context, node NodeConfig) error {
+	return fm.TransitionToNode(ctx, node)
+}
+
+// CompleteTurn executes the active node's pending PostActions immediately after its
+// LLM/TTS response finishes (invoked automatically when FlowManager.Processor() is in the pipeline).
+func (fm *FlowManager) CompleteTurn(ctx context.Context) error {
+	fm.mu.Lock()
+	if !fm.postActionsPending {
+		fm.mu.Unlock()
+		return nil
+	}
+	cur, ok := fm.nodes[fm.currentNode]
+	fm.postActionsPending = false
+	fm.mu.Unlock()
+	if !ok || len(cur.PostActions) == 0 {
+		return nil
+	}
+	return fm.runActions(ctx, cur.PostActions)
+}
+
+// Processor returns a pipeline Processor that automatically triggers CompleteTurn
+// (running active node PostActions) whenever LLMFullResponseEndFrame passes downstream.
+func (fm *FlowManager) Processor() pipeline.Processor {
+	return pipeline.FuncProcessor("FlowPostActionTrigger", func(ctx context.Context, bp *pipeline.BaseProcessor, f frames.Frame, dir pipeline.Direction) error {
+		if err := bp.PushFrame(ctx, f, dir); err != nil {
+			return err
+		}
+		if dir == pipeline.Downstream {
+			if _, ok := f.(*frames.LLMFullResponseEndFrame); ok {
+				if err := fm.CompleteTurn(ctx); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// TransitionTo transitions to a registered static targetNode by name.
 func (fm *FlowManager) TransitionTo(ctx context.Context, targetNode string) error {
 	fm.mu.Lock()
 	next, ok := fm.nodes[targetNode]
+	fm.mu.Unlock()
 	if !ok {
-		fm.mu.Unlock()
 		return fmt.Errorf("flow node %q not registered", targetNode)
 	}
+	return fm.TransitionToNode(ctx, next)
+}
+
+// TransitionToNode transitions to next (supporting both static registered nodes and
+// dynamically constructed on-the-fly NodeConfigs), unregistering prior node-scoped tools,
+// applying next.ContextStrategy, registering next.Functions, and executing PreActions.
+func (fm *FlowManager) TransitionToNode(ctx context.Context, next NodeConfig) error {
+	if next.Name == "" {
+		next.Name = fmt.Sprintf("dynamic_node_%d", fm.dynSeq.Add(1))
+	}
+
+	fm.mu.Lock()
+	fm.nodes[next.Name] = next
 	prevName := fm.currentNode
 	prev, hasPrev := fm.nodes[prevName]
+	runRemainingPost := hasPrev && fm.postActionsPending
+	fm.postActionsPending = false
+	oldNodeTools := append([]string(nil), fm.activeNodeTools...)
+	fm.activeNodeTools = fm.activeNodeTools[:0]
 	fm.mu.Unlock()
 
-	if hasPrev {
+	if runRemainingPost && len(prev.PostActions) > 0 {
 		if err := fm.runActions(ctx, prev.PostActions); err != nil {
 			return fmt.Errorf("post-actions for %q: %w", prevName, err)
+		}
+	}
+
+	// Unregister previous node-scoped functions without removing global functions.
+	for _, toolName := range oldNodeTools {
+		fm.mu.Lock()
+		_, isGlobal := fm.globalTools[toolName]
+		fm.mu.Unlock()
+		if !isGlobal {
+			fm.lctx.UnregisterTool(toolName)
 		}
 	}
 
@@ -165,30 +250,16 @@ func (fm *FlowManager) TransitionTo(ctx context.Context, targetNode string) erro
 	}
 
 	// Register the new node's functions on the shared llm.Context.
+	newToolNames := make([]string, 0, len(next.Functions))
 	for _, fn := range next.Functions {
-		nf := fn
-		fm.lctx.RegisterTool(llm.Tool{
-			Schema: nf.Schema,
-			Handler: func(tctx context.Context, args map[string]any) (any, error) {
-				if nf.Handler == nil {
-					return nil, errors.New("node function has nil handler")
-				}
-				fres, err := nf.Handler(tctx, args, fm)
-				if err != nil {
-					return nil, err
-				}
-				if fres.NextNode != "" {
-					if terr := fm.TransitionTo(tctx, fres.NextNode); terr != nil {
-						return fres.Result, terr
-					}
-				}
-				return fres.Result, nil
-			},
-		})
+		newToolNames = append(newToolNames, fn.Schema.Name)
+		fm.registerNodeFunction(fn)
 	}
 
 	fm.mu.Lock()
 	fm.currentNode = next.Name
+	fm.activeNodeTools = newToolNames
+	fm.postActionsPending = len(next.PostActions) > 0
 	fm.mu.Unlock()
 
 	if err := fm.runActions(ctx, next.PreActions); err != nil {
@@ -201,6 +272,33 @@ func (fm *FlowManager) TransitionTo(ctx context.Context, targetNode string) erro
 		}
 	}
 	return nil
+}
+
+func (fm *FlowManager) registerNodeFunction(nf NodeFunction) {
+	fm.lctx.RegisterTool(llm.Tool{
+		Schema:            nf.Schema,
+		CancelOnInterrupt: nf.CancelOnInterrupt,
+		Handler: func(tctx context.Context, args map[string]any) (any, error) {
+			if nf.Handler == nil {
+				return nil, errors.New("node function has nil handler")
+			}
+			fres, err := nf.Handler(tctx, args, fm)
+			if err != nil {
+				return nil, err
+			}
+			switch {
+			case fres.NextNodeConfig != nil:
+				if terr := fm.TransitionToNode(tctx, *fres.NextNodeConfig); terr != nil {
+					return fres.Result, terr
+				}
+			case fres.NextNode != "":
+				if terr := fm.TransitionTo(tctx, fres.NextNode); terr != nil {
+					return fres.Result, terr
+				}
+			}
+			return fres.Result, nil
+		},
+	})
 }
 
 func (fm *FlowManager) applyContextStrategy(ctx context.Context, node NodeConfig) error {
@@ -262,6 +360,8 @@ func (fm *FlowManager) runActions(ctx context.Context, actions []Action) error {
 					return err
 				}
 			}
+		case ActionFunction:
+			// Handled above if Handler != nil; no-op when nil.
 		default:
 			fm.mu.Lock()
 			custom := fm.actions[a.Type]

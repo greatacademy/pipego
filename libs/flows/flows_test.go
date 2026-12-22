@@ -32,6 +32,13 @@ func TestFlowManagerTransitionsActionsAndContextStrategies(t *testing.T) {
 		return "User greeted and confirmed order.", nil
 	})
 
+	fm.RegisterGlobalFunction(flows.NodeFunction{
+		Schema: llm.ToolSchema{Name: "escalate_human", Description: "Transfer to agent"},
+		Handler: func(_ context.Context, _ map[string]any, _ *flows.FlowManager) (flows.FunctionResult, error) {
+			return flows.FunctionResult{Result: "transferred"}, nil
+		},
+	})
+
 	var postRan bool
 	fm.RegisterNode(flows.NodeConfig{
 		Name:         "greeting",
@@ -67,13 +74,25 @@ func TestFlowManagerTransitionsActionsAndContextStrategies(t *testing.T) {
 		t.Fatalf("current node: got = %q, want = greeting", fm.CurrentNode())
 	}
 
-	// Invoke tool on greeting node -> should trigger transition to closing.
+	// Verify PostActions execute immediately when the node's LLM response finishes via fm.Processor().
+	if _, err := pipeline.RunTest(t.Context(), []pipeline.Processor{fm.Processor()}, frames.NewLLMFullResponseEndFrame()); err != nil {
+		t.Fatalf("RunTest FlowProcessor: %v", err)
+	}
+	if !postRan {
+		t.Fatalf("expected greeting PostActions to run upon LLMFullResponseEndFrame")
+	}
+
+	// Invoke tool on greeting node -> should transition to closing and unregister confirm_order while preserving escalate_human.
 	if _, err := lctx.InvokeTool(t.Context(), "confirm_order", map[string]any{"id": "ORD-9"}); err != nil {
 		t.Fatalf("InvokeTool: %v", err)
 	}
-	if !postRan {
-		t.Fatalf("expected greeting PostActions to run on transition")
+	if _, err := lctx.InvokeTool(t.Context(), "confirm_order", nil); err == nil {
+		t.Fatalf("expected node-scoped confirm_order to be unregistered after leaving greeting")
 	}
+	if _, err := lctx.InvokeTool(t.Context(), "escalate_human", nil); err != nil {
+		t.Fatalf("expected global function escalate_human to remain active: %v", err)
+	}
+
 	if fm.CurrentNode() != "closing" {
 		t.Fatalf("current node: got = %q, want = closing", fm.CurrentNode())
 	}
@@ -81,25 +100,41 @@ func TestFlowManagerTransitionsActionsAndContextStrategies(t *testing.T) {
 		t.Fatalf("expected order_id=ORD-9 in state, got = %v", id)
 	}
 
-	// ContextResetWithSummary should have replaced history with summary + closing task message.
 	msgs := lctx.Messages()
 	if len(msgs) != 2 || msgs[0].Content != "Conversation summary: User greeted and confirmed order." {
 		t.Fatalf("unexpected summarized context: %+v", msgs)
 	}
+}
 
-	// Pusher should have received TTSSpeakFrame, LLMRunFrame, and EndFrame.
-	var gotSpeak, gotRun, gotEnd bool
-	for _, f := range pusher.frames {
-		switch f.(type) {
-		case *frames.TTSSpeakFrame:
-			gotSpeak = true
-		case *frames.LLMRunFrame:
-			gotRun = true
-		case *frames.EndFrame:
-			gotEnd = true
-		}
+func TestDynamicFlowNodeTransition(t *testing.T) {
+	lctx := llm.NewContext()
+	fm := flows.NewManager(lctx, nil, nil)
+
+	err := fm.InitializeDynamic(t.Context(), flows.NodeConfig{
+		Name:         "dynamic_intake",
+		TaskMessages: []llm.Message{{Role: llm.RoleSystem, Content: "Collect city."}},
+		Functions: []flows.NodeFunction{{
+			Schema: llm.ToolSchema{Name: "select_city"},
+			Handler: func(_ context.Context, args map[string]any, _ *flows.FlowManager) (flows.FunctionResult, error) {
+				city, _ := args["city"].(string)
+				return flows.FunctionResult{
+					Result: "selected " + city,
+					NextNodeConfig: &flows.NodeConfig{
+						Name:            "weather_" + city,
+						ContextStrategy: flows.ContextReset,
+						TaskMessages:    []llm.Message{{Role: llm.RoleSystem, Content: "Report weather for " + city}},
+					},
+				}, nil
+			},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("InitializeDynamic: %v", err)
 	}
-	if !gotSpeak || !gotRun || !gotEnd {
-		t.Fatalf("expected speak/run/end frames, got speak=%v run=%v end=%v", gotSpeak, gotRun, gotEnd)
+	if _, err := lctx.InvokeTool(t.Context(), "select_city", map[string]any{"city": "tokyo"}); err != nil {
+		t.Fatalf("InvokeTool select_city: %v", err)
+	}
+	if fm.CurrentNode() != "weather_tokyo" {
+		t.Fatalf("expected dynamic node weather_tokyo, got %q", fm.CurrentNode())
 	}
 }

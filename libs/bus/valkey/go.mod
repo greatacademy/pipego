@@ -11,7 +11,6 @@ require (
 	github.com/greatacademy/pipego/libs/frames v0.0.0 // indirect
 	github.com/greatacademy/pipego/libs/pipeline v0.0.0 // indirect
 	github.com/greatacademy/pipego/libs/proto v0.0.0 // indirect
-	golang.org/x/net v0.39.0 // indirect
 	golang.org/x/sys v0.44.0 // indirect
 	google.golang.org/protobuf v1.36.11 // indirect
 )

@@ -2,6 +2,7 @@ package llm
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -78,7 +79,8 @@ func (a *ExpressionAdapter) Format(text string) string {
 			}
 			return " " + mapped + " "
 		}
-		if a.Capabilities.AllowsFreeTextDelivery || a.Capabilities.AllowsFreeTextSounds {
+		if a.Capabilities.AllowsFreeTextDelivery || a.Capabilities.AllowsFreeTextSounds ||
+			slices.Contains(a.Capabilities.Deliveries, raw) || slices.Contains(a.Capabilities.Sounds, raw) {
 			if a.FormatTag != nil {
 				return " " + a.FormatTag(raw) + " "
 			}

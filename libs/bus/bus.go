@@ -59,7 +59,8 @@ func NewMessage(kind Kind, source, target string, payload any) Message {
 	switch kind {
 	case KindWorkerReady, KindWorkerStopped, KindJobCancel:
 		prio = PrioritySystem
-	case KindFrame, KindJobRequest, KindJobUpdate, KindJobResult:
+	case KindFrame, KindJobRequest, KindJobUpdate, KindJobResult,
+		KindUIEvent, KindUIStateUpdate, KindUIAction, KindUIToast:
 		prio = PriorityNormal
 	}
 	return Message{
