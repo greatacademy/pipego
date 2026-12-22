@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 
 	"github.com/greatacademy/pipego/libs/audio"
 	dsp "github.com/greatacademy/pipego/libs/dsp/go"
+	"github.com/greatacademy/pipego/libs/eval"
 	"github.com/greatacademy/pipego/libs/frames"
 	"github.com/greatacademy/pipego/libs/llm"
 	"github.com/greatacademy/pipego/libs/pipeline"
@@ -250,6 +253,31 @@ func buildTurnController(ctx context.Context, cfg BotConfig) (pipeline.Processor
 	return turns.NewTurnController(vad, opts...), cleanup, nil
 }
 
+func buildRealtime(cfg BotConfig, lctx *llm.Context) (pipeline.Processor, error) {
+	switch strings.ToLower(strings.TrimSpace(cfg.RealtimeProvider)) {
+	case "", "openai":
+		return openai.NewRealtimeService(openai.RealtimeConfig{
+			APIKey:       os.Getenv("OPENAI_API_KEY"),
+			Model:        cfg.Model,
+			Voice:        cfg.Voice,
+			Instructions: cfg.SystemPrompt,
+			Context:      lctx,
+		}), nil
+	case "google", "gemini":
+		return google.NewLiveService(google.LiveConfig{
+			APIKey:            os.Getenv("GEMINI_API_KEY"),
+			Model:             cfg.Model,
+			Voice:             cfg.Voice,
+			SystemInstruction: cfg.SystemPrompt,
+			Context:           lctx,
+		}), nil
+	default:
+		return nil, fmt.Errorf("unsupported realtime provider %q", cfg.RealtimeProvider)
+	}
+}
+
+var sessionSeq atomic.Uint64
+
 // assembleAgentPipeline constructs the full voice agent pipeline between inputProc and outputProc.
 func assembleAgentPipeline(
 	ctx context.Context,
@@ -268,41 +296,85 @@ func assembleAgentPipeline(
 	if turnProc != nil {
 		procs = append(procs, turnProc)
 	}
+	if cfg.FalseInterruption {
+		if pauser, ok := outputProc.(turns.PlaybackPauser); ok {
+			procs = append(procs, turns.NewFalseInterruptionGuard(turns.DefaultInterruptionOptions(), pauser, nil, nil))
+		}
+	}
 	procs = append(procs, rtviProc)
 
-	if sttProc, sErr := buildSTT(cfg); sErr == nil && sttProc != nil {
-		procs = append(procs, sttProc)
-	}
-
 	lctx := llm.NewContext(llm.Message{Role: llm.RoleSystem, Content: cfg.SystemPrompt})
-	llmProc, err := buildLLM(cfg)
-	if err != nil {
-		cleanupTurn()
-		return nil, func() {}, err
-	}
-	if strings.ToLower(strings.TrimSpace(cfg.LLM)) != "echo" {
-		userAgg := llm.NewUserAggregator(lctx)
-		var asstOpts []llm.AssistantAggregatorOption
-		if playedSrc != nil {
-			asstOpts = append(asstOpts, llm.WithPlayedDurationSource(playedSrc))
+	if strings.EqualFold(strings.TrimSpace(cfg.Mode), "realtime") {
+		rtProc, rErr := buildRealtime(cfg, lctx)
+		if rErr != nil {
+			cleanupTurn()
+			return nil, func() {}, rErr
 		}
-		asstAgg := llm.NewAssistantAggregator(lctx, asstOpts...)
-		procs = append(procs, userAgg, llmProc, asstAgg)
+		procs = append(procs, rtProc)
 	} else {
-		procs = append(procs, llmProc)
-	}
-
-	if ttsProc, tErr := buildTTS(cfg); tErr == nil && ttsProc != nil {
-		procs = append(procs, ttsProc)
+		if sttProc, sErr := buildSTT(cfg); sErr == nil && sttProc != nil {
+			procs = append(procs, sttProc)
+		}
+		llmProc, lErr := buildLLM(cfg)
+		if lErr != nil {
+			cleanupTurn()
+			return nil, func() {}, lErr
+		}
+		if strings.ToLower(strings.TrimSpace(cfg.LLM)) != "echo" {
+			userAgg := llm.NewUserAggregator(lctx)
+			var asstOpts []llm.AssistantAggregatorOption
+			if playedSrc != nil {
+				asstOpts = append(asstOpts, llm.WithPlayedDurationSource(playedSrc))
+			}
+			asstAgg := llm.NewAssistantAggregator(lctx, asstOpts...)
+			procs = append(procs, userAgg, llmProc, asstAgg)
+		} else {
+			procs = append(procs, llmProc)
+		}
+		if ttsProc, tErr := buildTTS(cfg); tErr == nil && ttsProc != nil {
+			if cfg.StreamPacer {
+				var remFn func() time.Duration
+				if ot, ok := outputProc.(*pipeline.BaseOutputTransport); ok {
+					remFn = ot.RemainingAudioDuration
+				}
+				procs = append(procs, llm.NewSentenceStreamPacer(llm.StreamPacerConfig{
+					RemainingAudio: remFn,
+				}))
+			}
+			procs = append(procs, ttsProc)
+		}
 	}
 	procs = append(procs, outputProc)
 
 	p := pipeline.New(procs...)
-	obs := rtvi.NewObserver(func(m rtvi.Message) {
-		_ = p.QueueFrame(ctx, frames.NewTransportMessageUrgentFrame(m), pipeline.Downstream)
-	})
-	p.SetObservers([]pipeline.Observer{obs})
-	return p, cleanupTurn, nil
+	observers := []pipeline.Observer{
+		rtvi.NewObserver(func(m rtvi.Message) {
+			_ = p.QueueFrame(ctx, frames.NewTransportMessageUrgentFrame(m), pipeline.Downstream)
+		}),
+	}
+
+	cleanup := cleanupTurn
+	if strings.TrimSpace(cfg.RecordDir) != "" {
+		sessID := fmt.Sprintf("session-%d-%d", time.Now().UTC().Unix(), sessionSeq.Add(1))
+		recOpts := eval.DefaultRecordingOptions()
+		recOpts.Redaction = cfg.RedactPII
+		reporter := eval.NewSessionReportBuilder(sessID, recOpts)
+		observers = append(observers, reporter)
+		prevCleanup := cleanup
+		cleanup = func() {
+			prevCleanup()
+			if err := os.MkdirAll(cfg.RecordDir, 0o755); err == nil {
+				reportPath := filepath.Join(cfg.RecordDir, sessID+".report.json")
+				if f, ferr := os.Create(reportPath); ferr == nil {
+					_ = reporter.Build().WriteJSON(f)
+					_ = f.Close()
+				}
+			}
+		}
+	}
+
+	p.SetObservers(observers)
+	return p, cleanup, nil
 }
 
 func resolveWebRTCCodec(name string) audio.AudioCodec {
@@ -335,14 +407,20 @@ func NewServeHandlerWithHealth(cfg BotConfig, health *worker.WorkerHealth) (http
 	if _, err := buildSerializer(cfg.Transport); err != nil {
 		return nil, err
 	}
-	if _, err := buildSTT(cfg); err != nil {
-		return nil, err
-	}
-	if _, err := buildLLM(cfg); err != nil {
-		return nil, err
-	}
-	if _, err := buildTTS(cfg); err != nil {
-		return nil, err
+	if strings.EqualFold(strings.TrimSpace(cfg.Mode), "realtime") {
+		if _, err := buildRealtime(cfg, llm.NewContext()); err != nil {
+			return nil, err
+		}
+	} else {
+		if _, err := buildSTT(cfg); err != nil {
+			return nil, err
+		}
+		if _, err := buildLLM(cfg); err != nil {
+			return nil, err
+		}
+		if _, err := buildTTS(cfg); err != nil {
+			return nil, err
+		}
 	}
 
 	mux := http.NewServeMux()
@@ -356,16 +434,19 @@ func NewServeHandlerWithHealth(cfg BotConfig, health *worker.WorkerHealth) (http
 			w.WriteHeader(http.StatusServiceUnavailable)
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status":    status,
-			"version":   version,
-			"draining":  health.IsDraining(),
-			"load":      health.Load(),
-			"transport": cfg.Transport,
-			"stt":       cfg.STT,
-			"llm":       cfg.LLM,
-			"tts":       cfg.TTS,
-			"vad":       cfg.VADEnabled,
-			"smartturn": cfg.SmartTurnEnabled,
+			"status":             status,
+			"version":            buildVersionInfo().Version,
+			"mode":               cfg.Mode,
+			"draining":           health.IsDraining(),
+			"load":               health.Load(),
+			"transport":          cfg.Transport,
+			"stt":                cfg.STT,
+			"llm":                cfg.LLM,
+			"tts":                cfg.TTS,
+			"vad":                cfg.VADEnabled,
+			"smartturn":          cfg.SmartTurnEnabled,
+			"false_interruption": cfg.FalseInterruption,
+			"stream_pacer":       cfg.StreamPacer,
 		})
 	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
@@ -509,18 +590,25 @@ func runAgentWithConfig(ctx context.Context, cfg BotConfig) error {
 		go func() {
 			<-ctx.Done()
 			health.StartDraining()
-			shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			drainDur := time.Duration(cfg.DrainTimeoutSec) * time.Second
+			if drainDur <= 0 {
+				drainDur = 15 * time.Second
+			}
+			shutCtx, cancel := context.WithTimeout(context.Background(), drainDur)
 			defer cancel()
 			_ = srv.Shutdown(shutCtx)
 		}()
 		slog.Info("starting pipego server",
 			"addr", cfg.Addr,
+			"mode", cfg.Mode,
 			"transport", cfg.Transport,
 			"stt", cfg.STT,
 			"llm", cfg.LLM,
 			"tts", cfg.TTS,
 			"vad", cfg.VADEnabled,
 			"smartturn", cfg.SmartTurnEnabled,
+			"false_interruption", cfg.FalseInterruption,
+			"stream_pacer", cfg.StreamPacer,
 		)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return err
@@ -530,19 +618,27 @@ func runAgentWithConfig(ctx context.Context, cfg BotConfig) error {
 }
 
 func bindBotFlags(cmd *cobra.Command) func(cmd *cobra.Command) (BotConfig, error) {
-	var configPath, addr, transport, sttProv, llmProv, ttsProv, model, voice string
-	var vadEnabled, smartTurnEnabled bool
+	var configPath, addr, mode, realtimeProv, transport, sttProv, llmProv, ttsProv, model, voice, recordDir string
+	var vadEnabled, smartTurnEnabled, falseInterruption, streamPacer, redactPII bool
+	var drainTimeoutSec int
 
 	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to bot YAML, TOML, or JSON configuration file")
 	cmd.Flags().StringVar(&addr, "addr", "", "HTTP listen address (default :7860)")
-	cmd.Flags().StringVar(&transport, "transport", "", "Transport (websocket, webrtc, sip, local, twilio, telnyx, plivo, vonage, genesys, exotel, jambonz, amazon_connect)")
-	cmd.Flags().StringVar(&sttProv, "stt", "", "STT provider (none, deepgram, assemblyai, azure, openai, groq, aws, gladia, soniox, speechmatics)")
-	cmd.Flags().StringVar(&llmProv, "llm", "", "LLM provider (echo, openai, anthropic, google, bedrock, groq, deepseek, ollama, openrouter, xai, mistral, qwen, together, cerebras, fireworks, sambanova, perplexity, nebius, novita, baseten)")
-	cmd.Flags().StringVar(&ttsProv, "tts", "", "TTS provider (none, openai, deepgram, cartesia, elevenlabs, azure, polly, fish, minimax, rime)")
-	cmd.Flags().StringVar(&model, "model", "", "Override LLM model ID")
-	cmd.Flags().StringVar(&voice, "voice", "", "Override TTS voice ID")
+	cmd.Flags().StringVar(&mode, "mode", "", "Agent pipeline mode: cascade (STT+LLM+TTS) or realtime (speech-to-speech)")
+	cmd.Flags().StringVar(&realtimeProv, "realtime", "", "Realtime provider when --mode=realtime (openai, google)")
+	cmd.Flags().StringVar(&transport, "transport", "", "Transport (run `pipego list transports` for all supported options)")
+	cmd.Flags().StringVar(&sttProv, "stt", "", "STT provider (run `pipego list stt` for all supported options)")
+	cmd.Flags().StringVar(&llmProv, "llm", "", "LLM provider (run `pipego list llm` for all supported options)")
+	cmd.Flags().StringVar(&ttsProv, "tts", "", "TTS provider (run `pipego list tts` for all supported options)")
+	cmd.Flags().StringVar(&model, "model", "", "Override LLM or Realtime model ID")
+	cmd.Flags().StringVar(&voice, "voice", "", "Override TTS or Realtime voice ID")
 	cmd.Flags().BoolVar(&vadEnabled, "vad", false, "Enable Silero VAD + TurnController")
 	cmd.Flags().BoolVar(&smartTurnEnabled, "smartturn", false, "Enable SmartTurn v3.2 semantic end-of-turn detection")
+	cmd.Flags().BoolVar(&falseInterruption, "false-interruption", false, "Enable false-interruption pause/resume and backchannel boundary guard")
+	cmd.Flags().BoolVar(&streamPacer, "stream-pacer", false, "Enable audio-budget TTS SentenceStreamPacer")
+	cmd.Flags().StringVar(&recordDir, "record-dir", "", "Directory to export per-session SessionReport JSON files")
+	cmd.Flags().BoolVar(&redactPII, "redact-pii", false, "Redact emails, phone numbers, SSNs, and card numbers in exported SessionReports")
+	cmd.Flags().IntVar(&drainTimeoutSec, "drain-timeout", 0, "Graceful shutdown drain timeout in seconds (default 15)")
 
 	return func(cmd *cobra.Command) (BotConfig, error) {
 		cfg, err := LoadBotConfig(configPath)
@@ -551,6 +647,12 @@ func bindBotFlags(cmd *cobra.Command) func(cmd *cobra.Command) (BotConfig, error
 		}
 		if addr != "" {
 			cfg.Addr = addr
+		}
+		if mode != "" {
+			cfg.Mode = mode
+		}
+		if realtimeProv != "" {
+			cfg.RealtimeProvider = realtimeProv
 		}
 		if transport != "" {
 			cfg.Transport = transport
@@ -570,11 +672,26 @@ func bindBotFlags(cmd *cobra.Command) func(cmd *cobra.Command) (BotConfig, error
 		if voice != "" {
 			cfg.Voice = voice
 		}
+		if recordDir != "" {
+			cfg.RecordDir = recordDir
+		}
 		if cmd.Flags().Changed("vad") {
 			cfg.VADEnabled = vadEnabled
 		}
 		if cmd.Flags().Changed("smartturn") {
 			cfg.SmartTurnEnabled = smartTurnEnabled
+		}
+		if cmd.Flags().Changed("false-interruption") {
+			cfg.FalseInterruption = falseInterruption
+		}
+		if cmd.Flags().Changed("stream-pacer") {
+			cfg.StreamPacer = streamPacer
+		}
+		if cmd.Flags().Changed("redact-pii") {
+			cfg.RedactPII = redactPII
+		}
+		if cmd.Flags().Changed("drain-timeout") && drainTimeoutSec > 0 {
+			cfg.DrainTimeoutSec = drainTimeoutSec
 		}
 		return cfg, nil
 	}
@@ -583,7 +700,7 @@ func bindBotFlags(cmd *cobra.Command) func(cmd *cobra.Command) (BotConfig, error
 func newServeCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "serve",
-		Short: "Start a config-driven PipeGo voice/RTVI/WebRTC server (/ws, /api/offer, /webrtc-ui, /healthz)",
+		Short: "Start a multi-session production PipeGo server (/ws, /api/offer, /webrtc-ui, /healthz, /readyz)",
 	}
 	resolve := bindBotFlags(cmd)
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
@@ -601,13 +718,16 @@ func newServeCmd() *cobra.Command {
 func newRunCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run",
-		Short: "Run a PipeGo voice agent across WebSocket, WebRTC (/webrtc-ui), SIP, or Local microphone/speaker",
+		Short: "Run a local developer PipeGo voice agent (defaults to WebRTC playground or --transport local|sip|websocket)",
 	}
 	resolve := bindBotFlags(cmd)
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		cfg, err := resolve(cmd)
 		if err != nil {
 			return err
+		}
+		if !cmd.Flags().Changed("transport") && os.Getenv("PIPEGO_TRANSPORT") == "" && cfg.Transport == "websocket" {
+			cfg.Transport = "webrtc"
 		}
 		ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()

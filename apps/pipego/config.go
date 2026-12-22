@@ -17,6 +17,8 @@ import (
 // loaded in precedence order: Defaults -> Config File (YAML/TOML/JSON) -> PIPEGO_* Env -> CLI Flags.
 type BotConfig struct {
 	Addr               string  `json:"addr" yaml:"addr"`
+	Mode               string  `json:"mode" yaml:"mode"`
+	RealtimeProvider   string  `json:"realtime_provider" yaml:"realtime_provider"`
 	Transport          string  `json:"transport" yaml:"transport"`
 	STT                string  `json:"stt" yaml:"stt"`
 	LLM                string  `json:"llm" yaml:"llm"`
@@ -28,6 +30,11 @@ type BotConfig struct {
 	VADStopSecs        float64 `json:"vad_stop_secs" yaml:"vad_stop_secs"`
 	SmartTurnEnabled   bool    `json:"smartturn_enabled" yaml:"smartturn_enabled"`
 	SmartTurnThreshold float64 `json:"smartturn_threshold" yaml:"smartturn_threshold"`
+	FalseInterruption  bool    `json:"false_interruption" yaml:"false_interruption"`
+	StreamPacer        bool    `json:"stream_pacer" yaml:"stream_pacer"`
+	RecordDir          string  `json:"record_dir" yaml:"record_dir"`
+	RedactPII          bool    `json:"redact_pii" yaml:"redact_pii"`
+	DrainTimeoutSec    int     `json:"drain_timeout_sec" yaml:"drain_timeout_sec"`
 	WebRTCCodec        string  `json:"webrtc_codec" yaml:"webrtc_codec"`
 	SIPAddr            string  `json:"sip_addr" yaml:"sip_addr"`
 	LocalInputDevice   string  `json:"local_input_device" yaml:"local_input_device"`
@@ -38,6 +45,8 @@ type BotConfig struct {
 func DefaultBotConfig() BotConfig {
 	return BotConfig{
 		Addr:               ":7860",
+		Mode:               "cascade",
+		RealtimeProvider:   "openai",
 		Transport:          "websocket",
 		STT:                "none",
 		LLM:                "echo",
@@ -45,6 +54,7 @@ func DefaultBotConfig() BotConfig {
 		SystemPrompt:       "You are a helpful, concise voice assistant.",
 		VADStopSecs:        0.8,
 		SmartTurnThreshold: 0.5,
+		DrainTimeoutSec:    15,
 		WebRTCCodec:        "opus",
 		SIPAddr:            "127.0.0.1:5060",
 	}
@@ -85,6 +95,12 @@ func LoadBotConfig(path string) (BotConfig, error) {
 	if cfg.LLM == "" {
 		cfg.LLM = "echo"
 	}
+	if cfg.Mode == "" {
+		cfg.Mode = "cascade"
+	}
+	if cfg.DrainTimeoutSec <= 0 {
+		cfg.DrainTimeoutSec = 15
+	}
 	return cfg, nil
 }
 
@@ -108,8 +124,17 @@ func applyEnvOverrides(cfg *BotConfig) {
 			}
 		}
 	}
+	setInt := func(envKey string, dst *int) {
+		if v, ok := os.LookupEnv(envKey); ok && strings.TrimSpace(v) != "" {
+			if i, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+				*dst = i
+			}
+		}
+	}
 
 	setStr("PIPEGO_ADDR", &cfg.Addr)
+	setStr("PIPEGO_MODE", &cfg.Mode)
+	setStr("PIPEGO_REALTIME_PROVIDER", &cfg.RealtimeProvider)
 	setStr("PIPEGO_TRANSPORT", &cfg.Transport)
 	setStr("PIPEGO_STT", &cfg.STT)
 	setStr("PIPEGO_LLM", &cfg.LLM)
@@ -121,6 +146,11 @@ func applyEnvOverrides(cfg *BotConfig) {
 	setFloat("PIPEGO_VAD_STOP_SECS", &cfg.VADStopSecs)
 	setBool("PIPEGO_SMARTTURN_ENABLED", &cfg.SmartTurnEnabled)
 	setFloat("PIPEGO_SMARTTURN_THRESHOLD", &cfg.SmartTurnThreshold)
+	setBool("PIPEGO_FALSE_INTERRUPTION", &cfg.FalseInterruption)
+	setBool("PIPEGO_STREAM_PACER", &cfg.StreamPacer)
+	setStr("PIPEGO_RECORD_DIR", &cfg.RecordDir)
+	setBool("PIPEGO_REDACT_PII", &cfg.RedactPII)
+	setInt("PIPEGO_DRAIN_TIMEOUT_SEC", &cfg.DrainTimeoutSec)
 	setStr("PIPEGO_WEBRTC_CODEC", &cfg.WebRTCCodec)
 	setStr("PIPEGO_SIP_ADDR", &cfg.SIPAddr)
 	setStr("PIPEGO_LOCAL_INPUT_DEVICE", &cfg.LocalInputDevice)

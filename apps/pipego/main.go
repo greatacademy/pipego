@@ -10,18 +10,14 @@ import (
 	"math"
 	"os"
 	"strings"
-	"sync"
 
 	"github.com/spf13/cobra"
 
 	"github.com/greatacademy/pipego/libs/audio"
-	"github.com/greatacademy/pipego/libs/eval"
 	"github.com/greatacademy/pipego/libs/frames"
 	"github.com/greatacademy/pipego/libs/pipeline"
 	smartturn "github.com/greatacademy/pipego/libs/smartturn/go"
 )
-
-const version = "0.1.0-dev"
 
 func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
@@ -29,40 +25,15 @@ func newRootCmd() *cobra.Command {
 		Short: "PipeGo — high-concurrency Go + Rust voice & multimodal AI agent framework",
 	}
 
-	root.AddCommand(&cobra.Command{
-		Use:   "version",
-		Short: "Print PipeGo CLI version",
-		Run: func(cmd *cobra.Command, _ []string) {
-			_, _ = cmd.OutOrStdout().Write([]byte("pipego " + version + "\n"))
-		},
-	})
-
-	root.AddCommand(&cobra.Command{
-		Use:   "eval-smoke",
-		Short: "Run a built-in self-test behavioral evaluation scenario",
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			echoBot := newEchoBotProcessor()
-			report, err := eval.RunScenario(cmd.Context(), eval.Scenario{
-				Name: "smoke",
-				Turns: []eval.Turn{{
-					UserText:   "hello pipego",
-					Assertions: []eval.Assertion{{Contains: "Ack: hello pipego"}},
-				}},
-			}, echoBot)
-			if err != nil {
-				return err
-			}
-			enc := json.NewEncoder(cmd.OutOrStdout())
-			enc.SetIndent("", "  ")
-			return enc.Encode(report)
-		},
-	})
-
-	root.AddCommand(newEvalCmd())
-	root.AddCommand(newSmartTurnCmd())
+	root.AddCommand(newVersionCmd())
+	root.AddCommand(newListCmd())
+	root.AddCommand(newDoctorCmd())
+	root.AddCommand(newInitCmd())
 	root.AddCommand(newServeCmd())
 	root.AddCommand(newRunCmd())
-	root.AddCommand(newInitCmd())
+	root.AddCommand(newEvalCmd())
+	root.AddCommand(newEvalSmokeCmd("eval-smoke"))
+	root.AddCommand(newSmartTurnCmd())
 
 	return root
 }
@@ -76,82 +47,6 @@ func newEchoBotProcessor() pipeline.Processor {
 		}
 		return bp.PushFrame(ctx, f, dir)
 	})
-}
-
-func newEvalCmd() *cobra.Command {
-	var botURL string
-	var concurrency int
-	var outFile string
-
-	cmd := &cobra.Command{
-		Use:   "eval [scenario.yaml]",
-		Short: "Run behavioral evaluation scenarios locally or against a remote RTVI WebSocket bot",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			scenarios, err := eval.LoadScenariosFile(args[0])
-			if err != nil {
-				return err
-			}
-			if concurrency <= 0 {
-				concurrency = 4
-			}
-
-			var reports []*eval.Report
-			if botURL != "" {
-				reports = make([]*eval.Report, len(scenarios))
-				errs := make([]error, len(scenarios))
-				sem := make(chan struct{}, concurrency)
-				var wg sync.WaitGroup
-				for i, sc := range scenarios {
-					wg.Add(1)
-					go func(idx int, scenario eval.Scenario) {
-						defer wg.Done()
-						sem <- struct{}{}
-						defer func() { <-sem }()
-						reports[idx], errs[idx] = eval.RunRemoteWebSocketScenario(cmd.Context(), botURL, scenario)
-					}(i, sc)
-				}
-				wg.Wait()
-				for _, rerr := range errs {
-					if rerr != nil {
-						return rerr
-					}
-				}
-			} else {
-				sr, err := eval.RunSuite(cmd.Context(), scenarios, concurrency, func(_ eval.Scenario) []pipeline.Processor {
-					return []pipeline.Processor{newEchoBotProcessor()}
-				})
-				if err != nil {
-					return err
-				}
-				reports = sr.Reports
-			}
-
-			w := cmd.OutOrStdout()
-			if outFile != "" {
-				f, err := os.Create(outFile)
-				if err != nil {
-					return err
-				}
-				defer func() { _ = f.Close() }()
-				w = f
-			}
-			if err := eval.WriteJSONL(w, reports); err != nil {
-				return err
-			}
-			for _, r := range reports {
-				if r != nil && !r.Passed {
-					return fmt.Errorf("scenario %q failed", r.Scenario)
-				}
-			}
-			return nil
-		},
-	}
-
-	cmd.Flags().StringVar(&botURL, "bot-url", "", "Remote RTVI WebSocket bot URL (e.g. ws://localhost:7860/ws)")
-	cmd.Flags().IntVarP(&concurrency, "concurrency", "j", 4, "Maximum concurrent scenarios")
-	cmd.Flags().StringVarP(&outFile, "output", "o", "", "Write JSONL report to file instead of stdout")
-	return cmd
 }
 
 func newSmartTurnCmd() *cobra.Command {

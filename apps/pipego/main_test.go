@@ -113,10 +113,135 @@ func TestCLIInitScaffoldsProject(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("init failed: %v", err)
 	}
-	for _, f := range []string{"go.mod", "main.go", "bot.yaml", "Dockerfile", "README.md"} {
+	for _, f := range []string{"go.mod", "main.go", "bot.yaml", ".env.example", "AGENTS.md", "Dockerfile", "README.md"} {
 		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
 			t.Fatalf("expected scaffolded file %q: %v", f, err)
 		}
+	}
+
+	// Realtime + Google scaffold generates matching bot.yaml and GEMINI_API_KEY in .env.example.
+	rtDir := filepath.Join(t.TempDir(), "rt-bot")
+	out.Reset()
+	cmd = newRootCmd()
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"init", "rt-bot", "--dir", rtDir, "--mode", "realtime", "--realtime", "google", "--transport", "webrtc"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("init realtime failed: %v", err)
+	}
+	envRaw, err := os.ReadFile(filepath.Join(rtDir, ".env.example"))
+	if err != nil || !strings.Contains(string(envRaw), "GEMINI_API_KEY=") {
+		t.Fatalf("expected GEMINI_API_KEY in .env.example, got %q (err=%v)", envRaw, err)
+	}
+	yamlRaw, err := os.ReadFile(filepath.Join(rtDir, "bot.yaml"))
+	if err != nil || !strings.Contains(string(yamlRaw), "mode: realtime") || !strings.Contains(string(yamlRaw), "realtime_provider: google") {
+		t.Fatalf("unexpected realtime bot.yaml: %s", yamlRaw)
+	}
+}
+
+func TestCLIListDoctorVersionAndEvalSuiteJudge(t *testing.T) {
+	// 1. version --json
+	var out bytes.Buffer
+	cmd := newRootCmd()
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"version", "--json"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("version --json: %v", err)
+	}
+	if !strings.Contains(out.String(), `"go_version"`) {
+		t.Fatalf("unexpected version json: %s", out.String())
+	}
+
+	// 2. list realtime --json
+	out.Reset()
+	cmd = newRootCmd()
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"list", "realtime", "--json"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("list realtime: %v", err)
+	}
+	if !strings.Contains(out.String(), `"openai"`) || !strings.Contains(out.String(), `"google"`) {
+		t.Fatalf("unexpected list realtime output: %s", out.String())
+	}
+
+	// 3. doctor --json
+	out.Reset()
+	cmd = newRootCmd()
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"doctor", "--json"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("doctor --json: %v", err)
+	}
+	if !strings.Contains(out.String(), `"silero-vad-wasm"`) || !strings.Contains(out.String(), `"smartturn-v3.2"`) {
+		t.Fatalf("unexpected doctor output: %s", out.String())
+	}
+
+	// 4. eval run --save-reports --format table -> offline eval judge
+	tmp := t.TempDir()
+	scenarioPath := filepath.Join(tmp, "scenarios.yaml")
+	if err := os.WriteFile(scenarioPath, []byte(`scenarios:
+  - name: greeting
+    turns:
+      - user_text: "hello world"
+        assertions:
+          - contains: "Ack: hello world"
+  - name: skipped-by-filter
+    turns:
+      - user_text: "bye"
+        assertions:
+          - contains: "Ack: bye"
+`), 0o600); err != nil {
+		t.Fatalf("write scenario: %v", err)
+	}
+	reportsDir := filepath.Join(tmp, "saved")
+
+	out.Reset()
+	cmd = newRootCmd()
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"eval", "run", "-s", "greeting", "--format", "table", "--save-reports", reportsDir, scenarioPath})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("eval run: %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "1/1 passed") {
+		t.Fatalf("expected 1/1 passed table summary, got: %s", out.String())
+	}
+
+	savedFile := filepath.Join(reportsDir, "greeting.report.json")
+	out.Reset()
+	cmd = newRootCmd()
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"eval", "judge", "-s", "greeting", scenarioPath, savedFile})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("eval judge failed: %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), `"passed":true`) {
+		t.Fatalf("expected offline judge pass, got: %s", out.String())
+	}
+
+	// 5. eval suite manifest.yaml against live httptest server
+	cfg, _ := LoadBotConfig("")
+	handler, err := NewServeHandler(cfg)
+	if err != nil {
+		t.Fatalf("NewServeHandler: %v", err)
+	}
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws"
+
+	manifestPath := filepath.Join(tmp, "manifest.yaml")
+	manifestYAML := "bots:\n  - name: echo-ws\n    url: " + wsURL + "\nscenarios:\n  - scenarios.yaml\n"
+	if err := os.WriteFile(manifestPath, []byte(manifestYAML), 0o600); err != nil {
+		t.Fatalf("write manifest: %v", err)
+	}
+
+	out.Reset()
+	cmd = newRootCmd()
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"eval", "suite", "-p", "echo-ws", "-s", "greeting", manifestPath})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("eval suite failed: %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "echo-ws/greeting") || !strings.Contains(out.String(), "1/1 passed") {
+		t.Fatalf("unexpected suite summary: %s", out.String())
 	}
 }
 
