@@ -4,33 +4,74 @@
 
 > 相关文档：[架构蓝图](architecture.zh-CN.md) · [Pipecat 功能与测试对照表](pipecat-parity.zh-CN.md) · [LiveKit 架构借鉴设计](livekit-inspirations.zh-CN.md)
 
-PipeGo 完整实现标准 **RTVI**、**SmallWebRTC**、**LiveKit Room**、**WebSocket** 与 **MoQ（Media over QUIC）** 线协议，Web、移动端、嵌入式设备与 Go 服务端均可在零厂商锁定的前提下直接接入。
+PipeGo 完整实现标准 **RTVI**、**SmallWebRTC**、**WebSocket（Protobuf 与 JSON）**、**Daily（`libdaily_core`）**、**MoQ-Lite / Hang** 与 **LiveKit** 线协议。Pipecat 官方全平台客户端 SDK（Web、React、React Native、iOS、Android、C++）以及 LiveKit SDK、PipeGo 纯 Go 客户端均可零改造直接接入。
 
 ---
 
-## 1. Web / React 接入官方 `@pipecat-ai/client-js`（推荐）
+## 1. 客户端与传输层兼容总览
 
-PipeGo 内置与 Pipecat 兼容的 SmallWebRTC 信令接口（`POST /api/offer`、`PATCH /api/offer` Trickle ICE，支持 CORS 预检与 snake_case/camelCase 字段）以及 RTVI DataChannel 协议（`label: "rtvi-ai"`），官方 JS / React / iOS / Android SDK 可**零修改直连 `pipego serve`**。
+| 客户端 SDK | 平台 / 语言 | 支持的传输层 | 对应 PipeGo 服务端模块 / 模式 |
+| :--- | :--- | :--- | :--- |
+| **`@pipecat-ai/client-js`** | Web / TypeScript / JS | SmallWebRTC、WebSocket（Protobuf）、Daily、MoQ-Lite/Hang | `pipego serve`（`webrtc`、`ws --ws-serializer protobuf`）、`libs/transports/{daily,moq}` |
+| **`@pipecat-ai/client-react`** | React / Next.js | 与 `@pipecat-ai/client-js` 相同 | 同上 |
+| **React Native（`@pipecat-ai/react-native-*`）** | iOS & Android（RN） | `RNSmallWebRTCTransport`、`RNDailyTransport` | `pipego serve --transport webrtc`、`libs/transports/daily` |
+| **`pipecat-client-ios`** | iOS（Swift） | `SmallWebRTCTransport`、`DailyTransport`、`WebSocketTransport` | `pipego serve`（`webrtc`、`ws --ws-serializer protobuf`）、`libs/transports/daily` |
+| **`pipecat-client-android`** | Android（Kotlin） | `SmallWebRTCTransport`、`DailyTransport`、`WebSocketTransport` | `pipego serve`（`webrtc`、`ws --ws-serializer protobuf`）、`libs/transports/daily` |
+| **`pipecat-client-cxx`** | Linux / macOS / Windows / 嵌入式（C++17） | `WebSocketTransport`（Protobuf）、`DailyTransport` | `pipego serve --transport ws --ws-serializer protobuf`、`libs/transports/daily` |
+| **`libs/client`** | Go 微服务、嵌入式设备、高并发压测 | RTVI WebSocket、SmallWebRTC（Trickle ICE） | `pipego serve`（`ws`、`webrtc`） |
+| **LiveKit Client SDKs** | Web、iOS、Android、Flutter、C++、Unity | LiveKit Room（SFU） | `libs/transports/livekit` |
 
-### 启动 PipeGo 服务端
+---
+
+## 2. 服务端启动与引导接口
+
+### 2.1 内置 HTTP / WebSocket 服务端（`pipego serve`）
 
 ```bash
 export OPENAI_API_KEY=...
 export DEEPGRAM_API_KEY=...
 export CARTESIA_API_KEY=...
 
+# WebRTC（SmallWebRTC）+ 内置调试页 + POST /start
 pipego serve \
   --transport webrtc \
   --stt deepgram --llm openai --tts cartesia \
   --vad --smartturn --false-interruption --stream-pacer
+
+# WebSocket + Pipecat 二进制 ProtobufFrameSerializer（供 WebSocketTransport 与 C++ SDK 直连）
+pipego serve \
+  --transport ws --ws-serializer protobuf \
+  --stt deepgram --llm openai --tts cartesia
 ```
 
-### 使用 `@pipecat-ai/client-js` + `@pipecat-ai/small-webrtc-transport` 连接
+`pipego serve` 默认暴露以下标准端点（均内置 CORS 预检支持）：
 
-PipeGo 的 `libs/transports/webrtc` 完整实现 SmallWebRTC DataChannel 带内信令契约：
-- **带内保活**：收到 `"ping: <ts>"` 自动回复 `"pong: <ts>"`
-- **轨道状态信令**：通过 `OnTrackStatus` 回调解码 `signalling` `trackStatus` 消息
-- **重协商与优雅离会**：支持 `SendRenegotiate()` 触发 SDP 重协商，并在 `Close()` 时发送 `peerLeft`
+| 路由 | 用途 |
+| :--- | :--- |
+| `POST /start` | Pipecat `startBotAndConnect` 引导接口。接受 `{"transport": "webrtc" \| "websocket", "enableDefaultIceServers": true, "body": {...}}`，返回 `sessionId`、`webrtcUrl`（`/sessions/{sessionId}/api/offer`）及可选 `iceConfig`，或返回 `wsUrl` 与 `ws_url`（`ws(s)://<host>/ws`）。 |
+| `POST /api/offer`、`PATCH /api/offer` | 直连 SmallWebRTC SDP Offer/Answer 与 Trickle ICE 候选补丁（同时兼容 `camelCase` 与 `snake_case` 字段）。 |
+| `POST / PATCH /sessions/{sessionId}/api/offer` | 由 `POST /start` 颁发的会话级 SmallWebRTC 路由（未知 `sessionId` 返回 `404`）。 |
+| `GET /ws` | 直连 RTVI JSON 或 Pipecat Protobuf（`--ws-serializer protobuf`）WebSocket 入口。 |
+| `GET /webrtc-ui` | 零构建浏览器语音调试页，无需搭建前端工程即可测试实时对话。 |
+| `GET /healthz`、`GET /readyz` | Kubernetes 存活探针（含断线宽限期）与就绪探针（含负载阈值与排空门控）。 |
+
+### 2.2 房间型 / Relay 型原生传输层（嵌入 Go 服务）
+
+- **Daily（`libs/transports/daily`，`daily.NewNativeTransport`）**：通过零 CGO 的 `ebitengine/purego` 加载 `libpipego_daily`（`cd libs/transports/daily/rust && cargo build --release`）和 Daily 官方 `libdaily_core`（从 `daily-co/daily-core-sdk` Releases 下载并通过 `PIPEGO_DAILY_CORE_LIB_PATH` 指定）。以真实 WebRTC 参与者加入 Daily.co 房间，支持会话级自定义音视频轨、参与者音频/视频渲染器、RTVI `app-message`、云端转写、录制和 SIP dial-in/dial-out。
+- **MoQ-Lite / Hang（`libs/transports/moq`，`moq.NewNativeTransport`）**：通过 `ebitengine/purego` 加载 `libpipego_moq`（`cd libs/transports/moq/rust && cargo build --release`），直连标准 MoQ Relay（`https://`、`moqt://`、`wss://`），发布标准 `catalog.json`（`audio/data` 48 kHz Opus 含 25 秒生产端前瞻缓冲上限 + `transcript.json.z` `mode: "stream"` 含 `(epoch, seq)` 重放去重）。
+- **LiveKit（`libs/transports/livekit`）**：纯 Go `livekit/server-sdk-go/v2` Agent 参与者，直接加入自建或 LiveKit Cloud 房间。
+
+---
+
+## 3. Pipecat 官方全平台客户端 SDK 接入
+
+### 3.1 JavaScript / TypeScript（`@pipecat-ai/client-js`）
+
+根据部署架构选择对应 Transport 插件：
+
+#### SmallWebRTC（单机直连推荐）
+
+PipeGo 的 `libs/transports/webrtc` 完整实现 SmallWebRTC DataChannel 带内信令契约：`"ping: <ts>"` → `"pong: <ts>"` 保活、`signalling` `trackStatus`、`renegotiate` 以及断开时的 `peerLeft`。
 
 ```ts
 import { PipecatClient } from "@pipecat-ai/client-js";
@@ -49,41 +90,13 @@ const client = new PipecatClient({
   },
 });
 
+// 直连，或改用 startBotAndConnect({ endpoint: "http://localhost:7860/start" })
 await client.connect();
 ```
 
-### 通过 `POST /start` 引导建连（`startBotAndConnect`）
+#### WebSocket（`@pipecat-ai/websocket-transport` + `ProtobufFrameSerializer`）
 
-对于使用 `startBotAndConnect` 的 Pipecat Web、iOS（`pipecat-client-ios`）、Android（`pipecat-client-android`）和 C++（`pipecat-client-cxx`）客户端，`pipego serve` 内置了 `POST /start`（支持 CORS 预检）及会话级路由 `/sessions/{sessionId}/api/offer`：
-
-- **WebRTC（`{"transport":"webrtc","enableDefaultIceServers":true}`）**：返回 `sessionId`、`webrtcUrl`（`/sessions/<id>/api/offer`）以及可选 `iceConfig`
-- **WebSocket（`{"transport":"websocket"}`）**：同时返回 `sessionId`、`wsUrl` 与 `ws_url`（`ws(s)://<host>/ws`）
-
-### 内置零构建测试页
-
-开发调试阶段无需搭建前端工程，直接在浏览器打开 `http://localhost:7860/webrtc-ui` 即可测试实时语音对话。
-
----
-
-## 2. 直连 RTVI WebSocket（`/ws`）与 `@pipecat-ai/websocket-transport`
-
-任意语言的 WebSocket 客户端都可直连 `ws://localhost:7860/ws` 收发标准 RTVI JSON 消息：
-
-```json
-// Client -> Server
-{"label": "rtvi-ai", "type": "client-ready", "id": "1"}
-{"label": "rtvi-ai", "type": "send-text", "id": "2", "data": {"content": "你好 PipeGo"}}
-
-// Server -> Client
-{"label": "rtvi-ai", "type": "bot-ready", "id": "1", "data": {"version": "1.1.0"}}
-{"label": "rtvi-ai", "type": "bot-llm-text", "data": {"text": "你好！请问有什么可以帮您？"}}
-```
-
-如需与官方 `@pipecat-ai/websocket-transport`（默认 `ProtobufFrameSerializer`）进行二进制音频 + RTVI 全双工互通，启动服务时指定 `--ws-serializer protobuf`（或使用 `websocket.NewProtobufSerializer`）：
-
-```bash
-pipego serve --transport ws --ws-serializer protobuf --stt deepgram --llm openai --tts cartesia
-```
+启动服务端时指定 `--ws-serializer protobuf`：
 
 ```ts
 import { PipecatClient } from "@pipecat-ai/client-js";
@@ -99,38 +112,24 @@ const client = new PipecatClient({
 await client.connect();
 ```
 
----
+#### Daily（`@pipecat-ai/daily-transport`）
 
-## 3. 纯 Go 客户端与高并发压测库（`libs/client`）
+当 PipeGo 后端通过 `daily.NewNativeTransport` 加入 Daily 房间时：
 
-PipeGo 提供零 CGO 的纯 Go 客户端库 `libs/client`，适用于 Go 微服务调用、树莓派/机器人等嵌入式 Linux 终端接入、端到端集成测试以及单机高并发压测：
+```ts
+import { PipecatClient } from "@pipecat-ai/client-js";
+import { DailyTransport } from "@pipecat-ai/daily-transport";
 
-```go
-import "github.com/greatacademy/pipego/libs/client"
-
-c, err := client.DialRTVI(ctx, "ws://localhost:7860/ws", client.RTVIConfig{
-    OnBotText: func(text string) { log.Println("Bot:", text) },
-})
-if err != nil {
-    log.Fatal(err)
-}
-defer c.Close()
-
-_ = c.SendText(ctx, "今天东京天气怎么样？")
+const client = new PipecatClient({
+  transport: new DailyTransport(),
+  enableMic: true,
+});
+await client.connect({ url: "https://your-domain.daily.co/room", token: "<meeting-token>" });
 ```
 
-使用 `client.RunLoadTest(ctx, client.LoadTestConfig{...})` 可对 `pipego serve` 发起数百路并发会话压测，自动统计建连延迟、首字延迟（TTFT）p50/p95/p99 与失败率。
+#### MoQ-Lite / Hang（`@pipecat-ai/moq-transport`）
 
----
-
-## 4. MoQ（Media over QUIC）接入（直连官方 `@pipecat-ai/moq-transport`）
-
-PipeGo 的 `libs/transports/moq`（`moq.NewNativeTransport`）通过零 CGO 的 `ebitengine/purego` 加载 Rust `moq-net` + `hang` + `moq-tokio` 动态库（`libs/transports/moq/rust`），直连标准 MoQ Relay（`https://`、`moqt://`、`wss://`）并发布：
-- `catalog.json`（`hang::Catalog`）：声明 `audio/data`（`opus` 48 kHz）与 `transcript.json.z`（`mode: "stream"`）
-- `audio/data`：`hang::container::Frame` 带时间戳 Opus 音频流，内置 25 秒生产端前瞻缓冲上限（低于浏览器 30 秒丢帧阈值）
-- `transcript.json.z`：基于 `seq` + `epoch` 的断线重放去重水位线（`TranscriptWatermark`）
-
-构建 Rust 桥接库（`cd libs/transports/moq/rust && cargo build --release`）后，浏览器可直接使用官方 `@pipecat-ai/moq-transport` 接入：
+当 PipeGo 后端通过 `moq.NewNativeTransport` 接入 MoQ Relay 时：
 
 ```ts
 import { PipecatClient } from "@pipecat-ai/client-js";
@@ -150,9 +149,180 @@ await client.connect();
 
 ---
 
-## 5. 多人房间与全球边缘 WebRTC（Daily `libdaily_core` 与 LiveKit SDK）
+### 3.2 React（`@pipecat-ai/client-react`）
 
-- **Daily（`libs/transports/daily` + 官方 Web / iOS / Android / C++ `DailyTransport`）**：
-  `daily.NewNativeTransport` 通过零 CGO 的 `ebitengine/purego` 加载 `libpipego_daily`（`cd libs/transports/daily/rust && cargo build --release`）与 Daily 官方 `libdaily_core`（从 `daily-co/daily-core-sdk` Releases 下载并通过 `PIPEGO_DAILY_CORE_LIB_PATH` 指定）。PipeGo 以真实 WebRTC 参与者加入 Daily.co 房间，支持会话级自定义音视频轨、参与者音频/视频渲染器、RTVI `app-message`、转写、录制和 SIP dial-in/dial-out，可与 Pipecat 官方 Web / iOS / Android / C++ `DailyTransport` 直接互通。
-- **LiveKit（`libs/transports/livekit` + 官方 LiveKit SDK）**：
-  Web、iOS、Android、Flutter、C++、Unity 客户端直接使用 LiveKit 官方客户端 SDK 连接 LiveKit Server，PipeGo 以 Agent 参与者身份加入同一房间即可。
+使用 `PipecatClientProvider` 注入上述任意 Transport 的客户端实例，并挂载 `<PipecatClientAudio />` 播放 Bot 语音：
+
+```tsx
+import { useMemo } from "react";
+import { PipecatClient } from "@pipecat-ai/client-js";
+import { SmallWebRTCTransport } from "@pipecat-ai/small-webrtc-transport";
+import {
+  PipecatClientProvider,
+  PipecatClientAudio,
+  usePipecatClient,
+} from "@pipecat-ai/client-react";
+
+function VoiceControls() {
+  const client = usePipecatClient();
+  return (
+    <button onClick={() => client?.startBotAndConnect({ endpoint: "http://localhost:7860/start" })}>
+      开始语音对话
+    </button>
+  );
+}
+
+export function App() {
+  const client = useMemo(
+    () => new PipecatClient({ transport: new SmallWebRTCTransport(), enableMic: true }),
+    [],
+  );
+  return (
+    <PipecatClientProvider client={client}>
+      <VoiceControls />
+      <PipecatClientAudio />
+    </PipecatClientProvider>
+  );
+}
+```
+
+---
+
+### 3.3 React Native（`@pipecat-ai/react-native-*`）
+
+`@pipecat-ai/client-js` 可搭配 `@pipecat-ai/react-native-small-webrtc-transport`（直连 `pipego serve --transport webrtc`）或 `@pipecat-ai/react-native-daily-transport`（对接 `libs/transports/daily`）：
+
+```ts
+import { PipecatClient } from "@pipecat-ai/client-js";
+import { RNSmallWebRTCTransport } from "@pipecat-ai/react-native-small-webrtc-transport";
+
+const client = new PipecatClient({
+  transport: new RNSmallWebRTCTransport(),
+  enableMic: true,
+});
+await client.startBotAndConnect({ endpoint: "https://your-pipego-host/start" });
+```
+
+---
+
+### 3.4 iOS / Swift（`pipecat-client-ios`）
+
+通过 Swift Package Manager 引入 `pipecat-client-ios`，并按需搭配 `pipecat-client-ios-small-webrtc`（直连 `pipego serve`）或 `pipecat-client-ios-daily`（对接 `libs/transports/daily`）：
+
+```swift
+import PipecatClientIOS
+import PipecatClientIOSSmallWebRTC
+
+let options = PipecatClientOptions(
+    transport: SmallWebRTCTransport(),
+    enableMic: true,
+    enableCam: false
+)
+let client = PipecatClient(options: options)
+
+let startReq = APIRequest(
+    endpoint: URL(string: "https://your-pipego-host/start")!,
+    requestData: .object(["transport": .string("webrtc"), "enableDefaultIceServers": .bool(true)])
+)
+try await client.startBotAndConnect(startBotParams: startReq)
+```
+
+若使用 Daily 房间（后端运行 `daily.NewNativeTransport`），将 `SmallWebRTCTransport()` 替换为 `DailyTransport()` 并传入房间 URL 与 Token 即可。
+
+---
+
+### 3.5 Android / Kotlin（`pipecat-client-android`）
+
+引入 `ai.pipecat:client`，并搭配 `ai.pipecat:small-webrtc-transport`（直连 `pipego serve`）或 `ai.pipecat:daily-transport`（对接 `libs/transports/daily`）：
+
+```kotlin
+import ai.pipecat.client.PipecatClient
+import ai.pipecat.client.PipecatClientOptions
+import ai.pipecat.client.small_webrtc_transport.SmallWebRTCTransport
+import ai.pipecat.client.types.APIRequest
+
+val client = PipecatClient(
+    transport = SmallWebRTCTransport(context),
+    options = PipecatClientOptions(callbacks = callbacks, enableMic = true),
+)
+
+client.startBotAndConnect(
+    APIRequest(
+        endpoint = "https://your-pipego-host/start",
+        requestData = mapOf("transport" to "webrtc", "enableDefaultIceServers" to true),
+    )
+)
+```
+
+若使用 Daily 房间（后端运行 `daily.NewNativeTransport`），改用 `DailyTransport(context)` 传入房间 URL 与 Token 即可。
+
+---
+
+### 3.6 C++（`pipecat-client-cxx`）
+
+`pipecat-client-cxx` 内置的两种 Transport 均已与 PipeGo 完整互通：
+
+1. **`pipecat::WebSocketTransport`（Protobuf）**：直连 `pipego serve --transport ws --ws-serializer protobuf`（支持 `POST /start` 引导或直连 `ws://<host>:7860/ws`）。
+2. **`pipecat::DailyTransport`（`libdaily_core`）**：直接加入由 PipeGo `daily.NewNativeTransport` 托管的 Daily 房间。
+
+```cpp
+#include <pipecat/pipecat.h>
+#include <pipecat/websocket/transport.h>
+
+pipecat::PipecatClientOptions options;
+options.transport = std::make_unique<pipecat::WebSocketTransport>();
+options.callbacks = &callbacks;
+
+pipecat::PipecatClient client(std::move(options));
+
+pipecat::APIRequest req;
+req.endpoint = "http://localhost:7860/start";
+req.request_data = {{"transport", "websocket"}};
+client.start_bot_and_connect(req);
+client.send_text("Hello from C++!");
+```
+
+---
+
+## 4. 纯 Go 客户端与高并发压测库（`libs/client`）
+
+PipeGo 提供零 CGO 的纯 Go 客户端库 `libs/client`，适用于 Go 微服务、机器人/嵌入式 Linux 终端、自动化端到端测试与单机高并发压测：
+
+- **RTVI WebSocket（`client.DialRTVI`）**：
+  ```go
+  import "github.com/greatacademy/pipego/libs/client"
+
+  c, err := client.DialRTVI(ctx, "ws://localhost:7860/ws", client.RTVIConfig{
+      OnBotText: func(text string) { log.Println("Bot:", text) },
+  })
+  if err != nil {
+      log.Fatal(err)
+  }
+  defer c.Close()
+
+  _ = c.SendText(ctx, "今天东京天气怎么样？")
+  ```
+- **SmallWebRTC（`client.SmallWebRTCClient`）**：内置 200ms Trickle ICE 候选批发送（`CandidateBatchDelay`）、HTTP 4xx 快速失败（`ErrOfferRefused`）以及防抖动退避（`HeldBackoff`，连接稳定 1s 后重置）。
+- **高并发压测（`client.RunLoadTest`）**：可对 `pipego serve` 发起数百路并发会话压测，自动输出建连延迟、首字延迟（TTFT）p50/p95/p99 与错误率。
+
+---
+
+## 5. 多人房间与全球边缘 WebRTC（LiveKit SDK）
+
+使用 `libs/transports/livekit` 部署时，Web、iOS、Android、Flutter、C++、Unity 客户端直接使用 LiveKit 官方客户端 SDK 连接 LiveKit Server，PipeGo 以 Agent 参与者身份加入同一房间即可。
+
+---
+
+## 6. 原生 RTVI JSON WebSocket 协议参考（`/ws`）
+
+任意支持 WebSocket 的语言（Python、Rust、Node.js、`websocat` 等）均可使用标准 RTVI v1.0 JSON 信封直连 `ws://localhost:7860/ws`（默认 JSON 序列化器）：
+
+```json
+// Client -> Server
+{"label": "rtvi-ai", "type": "client-ready", "id": "1"}
+{"label": "rtvi-ai", "type": "send-text", "id": "2", "data": {"content": "你好 PipeGo"}}
+
+// Server -> Client
+{"label": "rtvi-ai", "type": "bot-ready", "id": "1", "data": {"version": "1.1.0"}}
+{"label": "rtvi-ai", "type": "bot-llm-text", "data": {"text": "你好！请问有什么可以帮您？"}}
+```

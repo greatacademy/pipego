@@ -9,7 +9,7 @@ This file is the working guide for AI coding agents and contributors in the Pipe
 | [docs/architecture.md](docs/architecture.md) | Positioning, feasibility, Go + Rust hybrid architecture, tech stack, repo layout, dependency rules, roadmap |
 | [docs/pipecat-parity.md](docs/pipecat-parity.md) | Pipecat (`v1.19.0`) → PipeGo feature and test parity matrix |
 | [docs/livekit-inspirations.md](docs/livekit-inspirations.md) | Production mechanisms and patterns inspired by LiveKit (`v1.14.1`) and LiveKit Agents (`livekit-agents@1.9.6`) |
-| [docs/client-integration.md](docs/client-integration.md) | Web/React (`@pipecat-ai/client-js`, SmallWebRTC, WebSocket Protobuf, MoQ-Lite/Hang), LiveKit SDKs, and Go `libs/client` integration |
+| [docs/client-integration.md](docs/client-integration.md) | Official Pipecat SDKs (JS, React, React Native, iOS, Android, C++), LiveKit SDKs, Go `libs/client`, and `/start` + RTVI protocols |
 
 ## Project Overview
 
