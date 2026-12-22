@@ -2,11 +2,19 @@ go 1.27.2
 
 use (
 	./apps/pipego
+	./examples/context-memory
+	./examples/distributed-workers
 	./examples/expressive-tts
 	./examples/flows-bot
 	./examples/function-calling
+	./examples/mcp-tools
 	./examples/multi-worker
+	./examples/observability-audio
+	./examples/realtime-voice
+	./examples/resilient-agent
 	./examples/telephony-twilio
+	./examples/transports-showcase
+	./examples/turn-management
 	./examples/vision-multimodal
 	./examples/voice-bot
 	./libs/audio

@@ -43,3 +43,27 @@
 | **AI 服务商（OpenAI LLM/Whisper/ImageGen/Realtime、Anthropic、Google Gemini/Live、AWS Bedrock/Polly/Transcribe、Deepgram、Cartesia、ElevenLabs、Azure TTS/STT、AssemblyAI、Gladia/Soniox/Speechmatics、Fish/MiniMax/Rime、OpenAI 兼容 15 家预设）**（`services/`） | `libs/providers/*` | 已完成 | `test_openai_llm.py`、`test_openai_realtime.py`、`test_openai_tts.py`、`test_anthropic_llm_context_conversion.py`、`test_google_llm.py`、`test_gemini_live.py`、`test_aws_bedrock.py`、`test_deepgram_stt.py`、`test_cartesia_tts.py`、`test_elevenlabs_tts.py`、`test_ollama_llm.py`、`test_assemblyai_stt.py`、`test_azure_tts.py` | `libs/providers/*/*_test.go` |
 | **行为评测框架、自主 Persona 多轮仿真、音频注入端到端评测与事件匹配器**（`evals/`） | `libs/eval` | 已完成 | `test_evals_scenario.py`、`test_evals_judge.py`、`test_evals_session.py`、`test_evals_suite.py`、`test_evals_conversation.py` | `libs/eval/eval_test.go`、`libs/eval/simulation_test.go` |
 | **CLI（`serve`、`run`、`eval`、`smartturn`、`init`）、TOML/YAML/`PIPEGO_*` 分层配置、示例套件与 CI**（`cli/`、`runner/`、`examples/`） | `apps/pipego`、`examples/*`、`deploy/`、`.github/` | 已完成 | `test_runner_run.py` | `apps/pipego/main_test.go`、`apps/pipego/config_test.go`、`examples/*/*_test.go` |
+
+---
+
+## 可运行示例索引（`examples/*`）
+
+PipeGo 摒弃了厂商排列组合式的重复脚本，提供 **15 个独立 Go 模块示例**，覆盖 Pipecat 所有独立能力域及 LiveKit 借鉴的生产级可靠性模式，且全部支持离线 `go test -race ./...` 验证：
+
+| PipeGo 示例 | 对应 Pipecat / LiveKit 主题 | 演示核心能力 |
+| :--- | :--- | :--- |
+| `examples/voice-bot` | `getting-started/`、`voice/` | 实时语音管道基础骨架 |
+| `examples/function-calling` | `function-calling/` | 工具注册、调用与慢工具等待安抚 |
+| `examples/mcp-tools` | `mcp/` | Streamable HTTP MCP JSON-RPC 2.0 发现与工具调用 |
+| `examples/realtime-voice` | `realtime/` | OpenAI Realtime 端到端语音 WebSocket 流与工具调用 |
+| `examples/turn-management` | `turn-management/` | Silero VAD、SmartTurn v3.2、`FalseInterruptionGuard`、动态 EMA 端点、`UserTurnLimit`、有界 `SpeculationGate` |
+| `examples/context-memory` | `context-summarization/`、`persistent-context/` | 滚动对话摘要压缩与会话状态 JSON 持久化 |
+| `examples/flows-bot` | `flows/` | 状态机对话流与节点流转 |
+| `examples/expressive-tts` | `expressive-conversation/` | 跨厂商表达性语音标签适配 |
+| `examples/vision-multimodal` | `vision/` | 图像帧与文本混合多模态推理 |
+| `examples/telephony-twilio` | `transports/`（电话） | Twilio Media Streams 接入与 μ-law 序列化 |
+| `examples/transports-showcase` | `transports/` | SmallWebRTC（`/api/offer`、`/webrtc-ui`、playout-delay）、WebSocket/RTVI（`/ws`）、SIP G.722 |
+| `examples/observability-audio` | `observability/`、`audio/` | OpenTelemetry 观测器、双声道 WAV 录制、等功率背景混音、`SessionReport` |
+| `examples/multi-worker` | `multi-worker/` | 进程内多 Worker 协同与流式 Job RPC |
+| `examples/distributed-workers` | `multi-worker/`（`parallel-debate`、`distributed-handoff`） | `CallJobGroup` 并行辩论、单调 `AttemptFence`、HMAC `JobTokenIssuer`、最空闲节点选择、有界 Protobuf 总线 |
+| `examples/resilient-agent` | LiveKit 借鉴生产级组合实战 | `FallbackProcessor`、`GuardrailProcessor`、`SentenceStreamPacer`、`FillerScheduler`、`BackgroundAudioPlayer`、PII 脱敏 `SessionReport` |

@@ -43,3 +43,27 @@ Status legend:
 | **AI Providers (OpenAI LLM/Whisper/ImageGen/Realtime, Anthropic, Google Gemini/Live, AWS Bedrock/Polly/Transcribe, Deepgram, Cartesia, ElevenLabs, Azure TTS/STT, AssemblyAI, Gladia/Soniox/Speechmatics, Fish/MiniMax/Rime, OpenAI-Compat x15)** (`services/`) | `libs/providers/*` | Done | `test_openai_llm.py`, `test_openai_realtime.py`, `test_openai_tts.py`, `test_anthropic_llm_context_conversion.py`, `test_google_llm.py`, `test_gemini_live.py`, `test_aws_bedrock.py`, `test_deepgram_stt.py`, `test_cartesia_tts.py`, `test_elevenlabs_tts.py`, `test_ollama_llm.py`, `test_assemblyai_stt.py`, `test_azure_tts.py` | `libs/providers/*/*_test.go` |
 | **Behavioral Evals, Autonomous Persona Simulation, Audio Evals & Event Matchers** (`evals/`) | `libs/eval` | Done | `test_evals_scenario.py`, `test_evals_judge.py`, `test_evals_session.py`, `test_evals_suite.py`, `test_evals_conversation.py` | `libs/eval/eval_test.go`, `libs/eval/simulation_test.go` |
 | **CLI (`serve`, `run`, `eval`, `smartturn`, `init`), Layered TOML/YAML/`PIPEGO_*` Config, Examples & CI** (`cli/`, `runner/`, `examples/`) | `apps/pipego`, `examples/*`, `deploy/`, `.github/` | Done | `test_runner_run.py` | `apps/pipego/main_test.go`, `apps/pipego/config_test.go`, `examples/*/*_test.go` |
+
+---
+
+## Runnable Examples Catalog (`examples/*`)
+
+Rather than duplicating provider permutations, PipeGo ships **15 standalone Go module examples** covering every distinct Pipecat capability domain plus LiveKit-inspired production reliability patterns, all runnable and verifiable offline via `go test -race ./...`:
+
+| PipeGo Example | Pipecat / LiveKit Domain | Capabilities Demonstrated |
+| :--- | :--- | :--- |
+| `examples/voice-bot` | `getting-started/`, `voice/` | Core end-to-end real-time voice pipeline |
+| `examples/function-calling` | `function-calling/` | Tool schema registration, invocation & wait reassurance |
+| `examples/mcp-tools` | `mcp/` | Streamable HTTP MCP JSON-RPC 2.0 discovery & tool invocation |
+| `examples/realtime-voice` | `realtime/` | OpenAI Realtime speech-to-speech WebSocket streaming & tools |
+| `examples/turn-management` | `turn-management/` | Silero VAD, SmartTurn v3.2, `FalseInterruptionGuard`, dynamic EMA endpointing, `UserTurnLimit`, bounded `SpeculationGate` |
+| `examples/context-memory` | `context-summarization/`, `persistent-context/` | Rolling context summarization & JSON disk persistence |
+| `examples/flows-bot` | `flows/` | State-machine conversation flows & node transitions |
+| `examples/expressive-tts` | `expressive-conversation/` | Cross-provider expressive speech markup adaptation |
+| `examples/vision-multimodal` | `vision/` | Multimodal image + text frame processing |
+| `examples/telephony-twilio` | `transports/` (telephony) | Twilio Media Streams & μ-law frame serialization |
+| `examples/transports-showcase` | `transports/` | SmallWebRTC (`/api/offer`, `/webrtc-ui`, playout-delay), WebSocket/RTVI (`/ws`), SIP G.722 |
+| `examples/observability-audio` | `observability/`, `audio/` | OpenTelemetry observer, stereo WAV recording, equal-power background mixer, `SessionReport` |
+| `examples/multi-worker` | `multi-worker/` | Local cooperating workers & streaming Job RPC |
+| `examples/distributed-workers` | `multi-worker/` (`parallel-debate`, `distributed-handoff`) | `CallJobGroup` fan-out, monotonic `AttemptFence`, HMAC `JobTokenIssuer`, least-loaded selection, bounded Protobuf bus |
+| `examples/resilient-agent` | LiveKit & LiveKit Agents production stack | `FallbackProcessor`, `GuardrailProcessor`, `SentenceStreamPacer`, `FillerScheduler`, `BackgroundAudioPlayer`, PII-redacted `SessionReport` |

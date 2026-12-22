@@ -16,6 +16,14 @@ dist/
 /examples/telephony-twilio/telephony-twilio
 /examples/expressive-tts/expressive-tts
 /examples/vision-multimodal/vision-multimodal
+/examples/mcp-tools/mcp-tools
+/examples/realtime-voice/realtime-voice
+/examples/turn-management/turn-management
+/examples/context-memory/context-memory
+/examples/resilient-agent/resilient-agent
+/examples/observability-audio/observability-audio
+/examples/transports-showcase/transports-showcase
+/examples/distributed-workers/distributed-workers
 target/
 *.test
 *.out
