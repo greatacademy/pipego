@@ -392,9 +392,10 @@ func resolveWebRTCCodec(name string) audio.AudioCodec {
 	}
 }
 
-// NewServeHandler builds an HTTP ServeMux exposing /healthz, /readyz, /ws
-// (WebSocket/RTVI/telephony), and SmallWebRTC endpoints (POST /api/offer,
-// PATCH /api/offer Trickle ICE, GET /webrtc-ui).
+// NewServeHandler builds an HTTP ServeMux exposing /healthz, /readyz, /start
+// (Pipecat startBotAndConnect bootstrap), /ws (WebSocket/RTVI/Protobuf/telephony),
+// and SmallWebRTC endpoints (POST/PATCH /api/offer, /sessions/{sessionId}/api/offer,
+// GET /webrtc-ui).
 func NewServeHandler(cfg BotConfig) (http.Handler, error) {
 	return NewServeHandlerWithHealth(cfg, worker.NewWorkerHealth(worker.DefaultHealthGracePeriod, 0.85))
 }
@@ -488,6 +489,7 @@ func NewServeHandlerWithHealth(cfg BotConfig, health *worker.WorkerHealth) (http
 		_ = p.Stop(context.Background())
 	})
 	webrtcHandler.RegisterRoutes(mux)
+	registerStartRoutes(mux, cfg, webrtcHandler)
 
 	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
 		ser, err := buildSerializer(cfg.Transport)

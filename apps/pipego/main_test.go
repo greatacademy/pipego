@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -266,5 +267,76 @@ func TestServeHealthGraceAndDrainingReadiness(t *testing.T) {
 		t.Fatalf("/healthz after grace expiry: status=%v err=%v, want 503", r, err)
 	} else {
 		_ = r.Body.Close()
+	}
+}
+
+func TestServeStartEndpointWebRTCAndWebSocket(t *testing.T) {
+	cfg, err := LoadBotConfig("")
+	if err != nil {
+		t.Fatalf("LoadBotConfig: %v", err)
+	}
+	handler, err := NewServeHandler(cfg)
+	if err != nil {
+		t.Fatalf("NewServeHandler: %v", err)
+	}
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	// 1. CORS preflight on OPTIONS /start returns 204.
+	optReq, _ := http.NewRequest(http.MethodOptions, srv.URL+"/start", nil)
+	optResp, err := http.DefaultClient.Do(optReq)
+	if err != nil {
+		t.Fatalf("OPTIONS /start: %v", err)
+	}
+	_ = optResp.Body.Close()
+	if optResp.StatusCode != http.StatusNoContent || optResp.Header.Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatalf("OPTIONS /start = %d, cors=%q", optResp.StatusCode, optResp.Header.Get("Access-Control-Allow-Origin"))
+	}
+
+	// 2. POST /start for WebRTC returns sessionId, session-scoped webrtcUrl, and iceConfig.
+	webrtcResp, err := http.Post(srv.URL+"/start", "application/json", strings.NewReader(`{"transport":"webrtc","enableDefaultIceServers":true}`))
+	if err != nil {
+		t.Fatalf("POST /start webrtc: %v", err)
+	}
+	defer func() { _ = webrtcResp.Body.Close() }()
+	if webrtcResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /start webrtc status = %d, want 200", webrtcResp.StatusCode)
+	}
+	var startRTC startBotResponse
+	if err := json.NewDecoder(webrtcResp.Body).Decode(&startRTC); err != nil {
+		t.Fatalf("decode webrtc start response: %v", err)
+	}
+	if startRTC.SessionID == "" || !strings.HasSuffix(startRTC.WebRTCURL, "/sessions/"+startRTC.SessionID+"/api/offer") {
+		t.Fatalf("unexpected webrtc start response: %+v", startRTC)
+	}
+	if startRTC.ICEConfig == nil || len(startRTC.ICEConfig.ICEServers) == 0 {
+		t.Fatalf("expected default STUN iceConfig, got %+v", startRTC.ICEConfig)
+	}
+
+	// 3. Unknown sessionId on /sessions/{id}/api/offer returns 404.
+	badOffer, err := http.Post(srv.URL+"/sessions/does-not-exist/api/offer", "application/json", strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatalf("POST unknown session offer: %v", err)
+	}
+	_ = badOffer.Body.Close()
+	if badOffer.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown session offer status = %d, want 404", badOffer.StatusCode)
+	}
+
+	// 4. POST /start for WebSocket returns both wsUrl and ws_url.
+	wsResp, err := http.Post(srv.URL+"/start", "application/json", strings.NewReader(`{"transport":"websocket"}`))
+	if err != nil {
+		t.Fatalf("POST /start websocket: %v", err)
+	}
+	defer func() { _ = wsResp.Body.Close() }()
+	if wsResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /start websocket status = %d, want 200", wsResp.StatusCode)
+	}
+	var startWS startBotResponse
+	if err := json.NewDecoder(wsResp.Body).Decode(&startWS); err != nil {
+		t.Fatalf("decode ws start response: %v", err)
+	}
+	if startWS.SessionID == "" || !strings.HasSuffix(startWS.WSURL, "/ws") || startWS.WSURL != startWS.WSURLAlt {
+		t.Fatalf("unexpected ws start response: %+v", startWS)
 	}
 }

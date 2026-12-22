@@ -52,6 +52,13 @@ const client = new PipecatClient({
 await client.connect();
 ```
 
+### 通过 `POST /start` 引导建连（`startBotAndConnect`）
+
+对于使用 `startBotAndConnect` 的 Pipecat Web、iOS（`pipecat-client-ios`）、Android（`pipecat-client-android`）和 C++（`pipecat-client-cxx`）客户端，`pipego serve` 内置了 `POST /start`（支持 CORS 预检）及会话级路由 `/sessions/{sessionId}/api/offer`：
+
+- **WebRTC（`{"transport":"webrtc","enableDefaultIceServers":true}`）**：返回 `sessionId`、`webrtcUrl`（`/sessions/<id>/api/offer`）以及可选 `iceConfig`
+- **WebSocket（`{"transport":"websocket"}`）**：同时返回 `sessionId`、`wsUrl` 与 `ws_url`（`ws(s)://<host>/ws`）
+
 ### 内置零构建测试页
 
 开发调试阶段无需搭建前端工程，直接在浏览器打开 `http://localhost:7860/webrtc-ui` 即可测试实时语音对话。

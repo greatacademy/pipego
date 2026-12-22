@@ -52,6 +52,13 @@ const client = new PipecatClient({
 await client.connect();
 ```
 
+### Bootstrap via `POST /start` (`startBotAndConnect`)
+
+For Pipecat Web, iOS (`pipecat-client-ios`), Android (`pipecat-client-android`), and C++ (`pipecat-client-cxx`) clients using `startBotAndConnect`, `pipego serve` exposes `POST /start` (with CORS preflight) and session-scoped `/sessions/{sessionId}/api/offer`:
+
+- **WebRTC (`{"transport":"webrtc","enableDefaultIceServers":true}`)**: returns `sessionId`, `webrtcUrl` (`/sessions/<id>/api/offer`), and optional `iceConfig`
+- **WebSocket (`{"transport":"websocket"}`)**: returns `sessionId`, `wsUrl`, and `ws_url` (`ws(s)://<host>/ws`)
+
 ### Built-in Zero-Build Playground
 
 For quick testing without a frontend bundler, open `http://localhost:7860/webrtc-ui` in any modern browser.
