@@ -2,6 +2,7 @@ package client_test
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -233,5 +234,35 @@ func TestSmallWebRTCClientSignalingOfferAndPatch(t *testing.T) {
 
 	if c.PCID() != "pc-test-1" {
 		t.Fatalf("PCID = %q, want pc-test-1", c.PCID())
+	}
+}
+
+func TestSmallWebRTC4xxOfferRefusedAndHeldBackoff(t *testing.T) {
+	// 4xx signaling error wraps ErrOfferRefused so callers never retry invalid offers.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+
+	_, err := client.DialSmallWebRTC(t.Context(), client.SmallWebRTCConfig{EndpointURL: srv.URL})
+	if !errors.Is(err, client.ErrOfferRefused) {
+		t.Fatalf("expected ErrOfferRefused on 401, got %v", err)
+	}
+
+	// HeldBackoff: flapping disconnects (<1s) escalate; stable session (>=1s) resets backoff.
+	b := client.NewHeldBackoff(100*time.Millisecond, 1*time.Second, time.Second)
+	t0 := time.Unix(1000, 0)
+
+	b.MarkConnected(t0)
+	if d := b.OnDisconnect(t0.Add(200 * time.Millisecond)); d != 100*time.Millisecond {
+		t.Fatalf("1st flap delay = %v, want 100ms", d)
+	}
+	b.MarkConnected(t0.Add(300 * time.Millisecond))
+	if d := b.OnDisconnect(t0.Add(500 * time.Millisecond)); d != 200*time.Millisecond {
+		t.Fatalf("2nd flap delay = %v, want 200ms (must escalate)", d)
+	}
+	b.MarkConnected(t0.Add(700 * time.Millisecond))
+	if d := b.OnDisconnect(t0.Add(2 * time.Second)); d != 100*time.Millisecond {
+		t.Fatalf("post-stable disconnect delay = %v, want reset 100ms", d)
 	}
 }

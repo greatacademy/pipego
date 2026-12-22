@@ -13,6 +13,7 @@ require (
 require (
 	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/greatacademy/pipego/libs/audio v0.0.0 // indirect
+	google.golang.org/protobuf v1.36.12 // indirect
 )
 
 replace (

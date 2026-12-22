@@ -97,6 +97,7 @@ type catalogEntry struct {
 var capabilityCatalog = []catalogEntry{
 	// Transports
 	{Name: "websocket", Category: "transports", Description: "RTVI WebSocket server (/ws)"},
+	{Name: "protobuf", Category: "transports", Description: "Pipecat WebSocket ProtobufFrameSerializer (/ws, @pipecat-ai/websocket-transport default)"},
 	{Name: "webrtc", Category: "transports", Description: "SmallWebRTC P2P (/api/offer, Trickle ICE, /webrtc-ui)"},
 	{Name: "sip", Category: "transports", Description: "SIP / RTP telephony (G.722 / PCMU / PCMA)"},
 	{Name: "local", Category: "transports", Description: "Local system microphone & speaker"},

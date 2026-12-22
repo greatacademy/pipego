@@ -7,6 +7,7 @@ require (
 	github.com/greatacademy/pipego/libs/audio v0.0.0
 	github.com/greatacademy/pipego/libs/frames v0.0.0
 	github.com/greatacademy/pipego/libs/pipeline v0.0.0
+	google.golang.org/protobuf v1.36.12
 )
 
 require github.com/ebitengine/purego v0.11.3 // indirect

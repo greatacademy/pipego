@@ -48,6 +48,8 @@ func buildSerializer(name string) (wstransport.FrameSerializer, error) {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "", "websocket", "rtvi", "webrtc", "sip", "local":
 		return wstransport.RTVISerializer{SampleRate: 16000}, nil
+	case "protobuf", "pipecat-ws":
+		return wstransport.ProtobufSerializer{SampleRate: 16000}, nil
 	case "json":
 		return wstransport.JSONSerializer{SampleRate: 16000}, nil
 	case "twilio":

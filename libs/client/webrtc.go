@@ -17,15 +17,16 @@ import (
 )
 
 // SmallWebRTCConfig configures a pure-Go WebRTC client speaking Pipecat/PipeGo's
-// SmallWebRTC HTTP signaling (POST /api/offer + PATCH /api/offer Trickle ICE)
+// SmallWebRTC HTTP signaling (POST /api/offer + batched PATCH /api/offer Trickle ICE)
 // with an RTVI DataChannel.
 type SmallWebRTCConfig struct {
-	EndpointURL   string
-	RequestData   map[string]any
-	ICEServers    []webrtc.ICEServer
-	HTTPClient    *http.Client
-	OnRTVIMessage func(msg rtvi.Message)
-	OnAudioTrack  func(track *webrtc.TrackRemote)
+	EndpointURL         string
+	RequestData         map[string]any
+	ICEServers          []webrtc.ICEServer
+	HTTPClient          *http.Client
+	CandidateBatchDelay time.Duration // batches Trickle ICE PATCHes (default 200ms)
+	OnRTVIMessage       func(msg rtvi.Message)
+	OnAudioTrack        func(track *webrtc.TrackRemote)
 }
 
 // SmallWebRTCClient manages a Pion PeerConnection negotiated against a PipeGo
@@ -36,8 +37,10 @@ type SmallWebRTCClient struct {
 	dc   *webrtc.DataChannel
 	pcID string
 
-	mu     sync.Mutex
-	closed bool
+	mu           sync.Mutex
+	closed       bool
+	pendingCands []webrtc.ICECandidateInit
+	flushTimer   *time.Timer
 }
 
 // DialSmallWebRTC negotiates an SDP offer/answer with cfg.EndpointURL and
@@ -48,6 +51,9 @@ func DialSmallWebRTC(ctx context.Context, cfg SmallWebRTCConfig) (*SmallWebRTCCl
 	}
 	if cfg.HTTPClient == nil {
 		cfg.HTTPClient = &http.Client{Timeout: 10 * time.Second}
+	}
+	if cfg.CandidateBatchDelay <= 0 {
+		cfg.CandidateBatchDelay = 200 * time.Millisecond
 	}
 
 	pc, err := webrtc.NewPeerConnection(webrtc.Configuration{
@@ -87,22 +93,21 @@ func DialSmallWebRTC(ctx context.Context, cfg SmallWebRTCConfig) (*SmallWebRTCCl
 		}
 	})
 
-	var pendingCands []webrtc.ICECandidateInit
 	pc.OnICECandidate(func(cand *webrtc.ICECandidate) {
 		if cand == nil {
 			return
 		}
 		init := cand.ToJSON()
 		c.mu.Lock()
-		id := c.pcID
-		closed := c.closed
-		if id == "" && !closed {
-			pendingCands = append(pendingCands, init)
+		if c.closed {
+			c.mu.Unlock()
+			return
+		}
+		c.pendingCands = append(c.pendingCands, init)
+		if c.pcID != "" && c.flushTimer == nil {
+			c.flushTimer = time.AfterFunc(c.cfg.CandidateBatchDelay, c.flushCandidates)
 		}
 		c.mu.Unlock()
-		if id != "" && !closed {
-			_ = c.patchCandidates(context.Background(), id, []webrtc.ICECandidateInit{init})
-		}
 	})
 
 	offer, err := pc.CreateOffer(nil)
@@ -138,6 +143,11 @@ func DialSmallWebRTC(ctx context.Context, cfg SmallWebRTCConfig) (*SmallWebRTCCl
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode >= 400 && resp.StatusCode < 500 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		_ = pc.Close()
+		return nil, fmt.Errorf("%w (%d): %s", ErrOfferRefused, resp.StatusCode, string(body))
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		_ = pc.Close()
@@ -166,14 +176,28 @@ func DialSmallWebRTC(ctx context.Context, cfg SmallWebRTCConfig) (*SmallWebRTCCl
 
 	c.mu.Lock()
 	c.pcID = ans.PCID
-	queued := append([]webrtc.ICECandidateInit(nil), pendingCands...)
-	pendingCands = nil
+	queued := append([]webrtc.ICECandidateInit(nil), c.pendingCands...)
+	c.pendingCands = c.pendingCands[:0]
 	c.mu.Unlock()
 
 	if len(queued) > 0 && ans.PCID != "" {
 		_ = c.patchCandidates(ctx, ans.PCID, queued)
 	}
 	return c, nil
+}
+
+func (c *SmallWebRTCClient) flushCandidates() {
+	c.mu.Lock()
+	c.flushTimer = nil
+	if c.closed || c.pcID == "" || len(c.pendingCands) == 0 {
+		c.mu.Unlock()
+		return
+	}
+	id := c.pcID
+	batch := append([]webrtc.ICECandidateInit(nil), c.pendingCands...)
+	c.pendingCands = c.pendingCands[:0]
+	c.mu.Unlock()
+	_ = c.patchCandidates(context.Background(), id, batch)
 }
 
 // PCID returns the server-assigned peer connection session identifier.
@@ -192,10 +216,15 @@ func (c *SmallWebRTCClient) SendRTVI(msg rtvi.Message) error {
 	return c.dc.SendText(string(raw))
 }
 
-// Close closes the PeerConnection.
+// Close stops any pending ICE batch timer and closes the PeerConnection.
 func (c *SmallWebRTCClient) Close() error {
 	c.mu.Lock()
 	c.closed = true
+	if c.flushTimer != nil {
+		c.flushTimer.Stop()
+		c.flushTimer = nil
+	}
+	c.pendingCands = nil
 	c.mu.Unlock()
 	return c.pc.Close()
 }

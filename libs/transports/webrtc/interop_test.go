@@ -85,3 +85,30 @@ func TestSmallWebRTCPipecatJSInteropCORSAndCamelCase(t *testing.T) {
 		t.Fatalf("PATCH /api/offer = %d: %s", patchRec.Code, patchRec.Body.String())
 	}
 }
+
+func TestSmallWebRTCDataChannelPingAndTrackStatus(t *testing.T) {
+	var gotIdx int
+	var gotEnabled bool
+	var trackCalled bool
+
+	tr, err := pipewebrtc.NewTransport(pipewebrtc.Config{
+		OnTrackStatus: func(idx int, enabled bool) {
+			trackCalled = true
+			gotIdx = idx
+			gotEnabled = enabled
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewTransport: %v", err)
+	}
+	defer func() { _ = tr.Close() }()
+
+	// Keep-alive ping should be absorbed cleanly (not pushed as RTVI JSON).
+	tr.HandleDataChannelPayload(true, []byte("ping: 1700000000"))
+
+	// In-band signalling trackStatus invokes OnTrackStatus callback.
+	tr.HandleDataChannelPayload(true, []byte(`{"type":"signalling","message":{"type":"trackStatus","receiver_index":1,"enabled":true}}`))
+	if !trackCalled || gotIdx != 1 || !gotEnabled {
+		t.Fatalf("expected OnTrackStatus(1, true), got called=%v idx=%d enabled=%v", trackCalled, gotIdx, gotEnabled)
+	}
+}

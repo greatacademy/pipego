@@ -31,6 +31,9 @@ type Config struct {
 	VideoMIMEType           string
 	ChunkDuration           time.Duration
 	OnConnectionStateChange func(webrtc.PeerConnectionState)
+	// OnTrackStatus fires when a @pipecat-ai/small-webrtc-transport client sends
+	// an in-band DataChannel signalling trackStatus mute/unmute message.
+	OnTrackStatus func(receiverIndex int, enabled bool)
 }
 
 // Transport bridges a Pion WebRTC PeerConnection (wideband Opus/G.722/G.711 audio,
@@ -218,8 +221,28 @@ func (t *Transport) AddICECandidate(cand webrtc.ICECandidateInit) error {
 	return pc.AddICECandidate(cand)
 }
 
-// Close closes the underlying PeerConnection and owned codec resources.
+// SendRenegotiate sends a SmallWebRTC in-band DataChannel signalling message
+// asking the browser client to renegotiate its RTCPeerConnection.
+func (t *Transport) SendRenegotiate() error {
+	return t.writeDataChannel(map[string]any{
+		"type":    "signalling",
+		"message": map[string]any{"type": "renegotiate"},
+	})
+}
+
+// SendPeerLeft notifies the browser client over DataChannel that the server peer
+// is leaving cleanly before closing the PeerConnection.
+func (t *Transport) SendPeerLeft() error {
+	return t.writeDataChannel(map[string]any{
+		"type":    "signalling",
+		"message": map[string]any{"type": "peerLeft"},
+	})
+}
+
+// Close notifies the peer via DataChannel (peerLeft) and closes the underlying
+// PeerConnection and owned codec resources.
 func (t *Transport) Close() error {
+	_ = t.SendPeerLeft()
 	t.mu.Lock()
 	pc := t.pc
 	t.pc = nil
@@ -278,21 +301,53 @@ func (t *Transport) ServeOfferHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(answer)
 }
 
+// HandleDataChannelPayload processes one inbound DataChannel message,
+// intercepting @pipecat-ai/small-webrtc-transport keep-alive pings ("ping: <ts>")
+// and in-band signalling messages (trackStatus) before forwarding RTVI payloads
+// downstream as TransportMessageFrames.
+func (t *Transport) HandleDataChannelPayload(isString bool, data []byte) {
+	if isString {
+		s := string(data)
+		// Respond to SmallWebRTCTransport keep-alive heartbeat ("ping: <ts>").
+		if rest, ok := strings.CutPrefix(s, "ping:"); ok {
+			t.mu.Lock()
+			dc := t.dc
+			t.mu.Unlock()
+			if dc != nil {
+				_ = dc.SendText("pong:" + rest)
+			}
+			return
+		}
+		// Intercept SmallWebRTCTransport in-band signalling messages (e.g. trackStatus).
+		var sig struct {
+			Type    string `json:"type"`
+			Message struct {
+				Type          string `json:"type"`
+				ReceiverIndex int    `json:"receiver_index"`
+				Enabled       bool   `json:"enabled"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(data, &sig) == nil && sig.Type == "signalling" {
+			if sig.Message.Type == "trackStatus" && t.cfg.OnTrackStatus != nil {
+				t.cfg.OnTrackStatus(sig.Message.ReceiverIndex, sig.Message.Enabled)
+			}
+			return
+		}
+		_ = t.input.PushFrame(context.Background(), frames.NewTransportMessageFrame(s), pipeline.Downstream)
+		return
+	}
+	cp := make([]byte, len(data))
+	copy(cp, data)
+	_ = t.input.PushFrame(context.Background(), frames.NewTransportMessageFrame(cp), pipeline.Downstream)
+}
+
 func (t *Transport) attachDataChannel(dc *webrtc.DataChannel) {
 	t.mu.Lock()
 	t.dc = dc
 	t.mu.Unlock()
 
 	dc.OnMessage(func(msg webrtc.DataChannelMessage) {
-		var payload any
-		if msg.IsString {
-			payload = string(msg.Data)
-		} else {
-			cp := make([]byte, len(msg.Data))
-			copy(cp, msg.Data)
-			payload = cp
-		}
-		_ = t.input.PushFrame(context.Background(), frames.NewTransportMessageFrame(payload), pipeline.Downstream)
+		t.HandleDataChannelPayload(msg.IsString, msg.Data)
 	})
 }
 
