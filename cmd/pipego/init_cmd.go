@@ -10,6 +10,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const defaultPipeGoVersion = "v0.1.0"
+
 type initOptions struct {
 	Name              string
 	Dir               string
@@ -309,8 +311,8 @@ func scaffoldProjectWithOptions(opts initOptions) error {
 
 go 1.27.2
 
-require github.com/greatacademy/pipego v0.0.0
-`, opts.Name),
+require github.com/greatacademy/pipego %s
+`, opts.Name, defaultPipeGoVersion),
 		"bot.yaml":     renderBotYAML(opts),
 		".env.example": renderEnvExample(opts),
 		"AGENTS.md":    renderProjectAgentsMD(opts),

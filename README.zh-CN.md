@@ -4,12 +4,31 @@
 
 面向实时语音与多模态对话式 AI Agent 的开源、高并发、低延迟 Go 框架与运行时——受 [Pipecat](https://github.com/pipecat-ai/pipecat) 启发，基于 **Go（`CGO_ENABLED=0`）+ 精准混用 Rust** 技术栈构建。
 
+## 安装
+
+```bash
+# 核心框架 + 全部 11 家 AI 服务商 + WebSocket/Daily/MoQ/Local/Avatar 传输层
+go get github.com/greatacademy/pipego@v0.1.0
+
+# 可选子模块（按需引入）
+go get github.com/greatacademy/pipego/transports/webrtc@v0.1.0
+go get github.com/greatacademy/pipego/transports/livekit@v0.1.0
+go get github.com/greatacademy/pipego/dsp@v0.1.0
+go get github.com/greatacademy/pipego/smartturn@v0.1.0
+
+# 安装 CLI 二进制（零 CGO，内置 Silero VAD WASM 与 SmartTurn v3.2 QDQ ONNX）
+go install github.com/greatacademy/pipego/cmd/pipego@v0.1.0
+```
+
+预构建跨平台 CLI 压缩包（`linux`、`darwin`、`windows`）以及可选原生 Rust 动态库桥接（`libpipego_smartturn`、`libpipego_moq`、`libpipego_daily`）均发布在 [GitHub Releases](https://github.com/greatacademy/pipego/releases)。
+
 ## 文档
 
 - [架构与可行性蓝图](docs/architecture.zh-CN.md)
 - [Pipecat 功能与测试对照表](docs/pipecat-parity.zh-CN.md)
 - [LiveKit 与 LiveKit Agents 借鉴设计](docs/livekit-inspirations.zh-CN.md)
 - [客户端接入指南](docs/client-integration.zh-CN.md)
+- [变更日志 (Changelog)](CHANGELOG.md)
 - [AI 代理与开发者指南](AGENTS.zh-CN.md)
 
 ## 开发环境快速开始

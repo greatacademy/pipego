@@ -1,0 +1,148 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  build-cli:
+    name: Build CLI (${{ matrix.goos }}/${{ matrix.goarch }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            ext: ""
+            archive: tar.gz
+          - goos: linux
+            goarch: arm64
+            ext: ""
+            archive: tar.gz
+          - goos: darwin
+            goarch: amd64
+            ext: ""
+            archive: tar.gz
+          - goos: darwin
+            goarch: arm64
+            ext: ""
+            archive: tar.gz
+          - goos: windows
+            goarch: amd64
+            ext: ".exe"
+            archive: zip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - name: Build zero-CGO pipego CLI
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME}"
+          COMMIT="$(git rev-parse --short=12 HEAD)"
+          BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          STAGE="dist/pipego_${VERSION}_${GOOS}_${GOARCH}"
+          mkdir -p "${STAGE}"
+          (
+            cd cmd/pipego
+            go build -trimpath \
+              -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${COMMIT} -X main.buildDate=${BUILD_DATE}" \
+              -o "../../${STAGE}/pipego${{ matrix.ext }}" .
+          )
+          cp LICENSE README.md "${STAGE}/"
+          mkdir -p artifacts
+          if [ "${{ matrix.archive }}" = "zip" ]; then
+            (cd dist && zip -r "../artifacts/pipego_${VERSION}_${GOOS}_${GOARCH}.zip" "pipego_${VERSION}_${GOOS}_${GOARCH}")
+          else
+            tar -C dist -czf "artifacts/pipego_${VERSION}_${GOOS}_${GOARCH}.tar.gz" "pipego_${VERSION}_${GOOS}_${GOARCH}"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: artifacts/*
+
+  build-rust-libs:
+    name: Build Native Rust Bridges (${{ matrix.os_label }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            os_label: linux_amd64
+            lib_ext: so
+          - runner: ubuntu-24.04-arm
+            os_label: linux_arm64
+            lib_ext: so
+          - runner: macos-15
+            os_label: darwin_arm64
+            lib_ext: dylib
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build native cdylib bridges (smartturn, moq, daily)
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME}"
+          STAGE="dist/pipego-native-libs_${VERSION}_${{ matrix.os_label }}"
+          mkdir -p "${STAGE}" artifacts
+          cargo build --manifest-path smartturn/rust/Cargo.toml --release --locked
+          cargo build --manifest-path transports/moq/rust/Cargo.toml --release --locked
+          cargo build --manifest-path transports/daily/rust/Cargo.toml --release --locked
+          cp "smartturn/rust/target/release/libpipego_smartturn.${{ matrix.lib_ext }}" "${STAGE}/"
+          cp "transports/moq/rust/target/release/libpipego_moq.${{ matrix.lib_ext }}" "${STAGE}/"
+          cp "transports/daily/rust/target/release/libpipego_daily.${{ matrix.lib_ext }}" "${STAGE}/"
+          cp smartturn/assets/smart-turn-v3.2-cpu.onnx "${STAGE}/"
+          cp LICENSE "${STAGE}/"
+          tar -C dist -czf "artifacts/pipego-native-libs_${VERSION}_${{ matrix.os_label }}.tar.gz" "pipego-native-libs_${VERSION}_${{ matrix.os_label }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-libs-${{ matrix.os_label }}
+          path: artifacts/*
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-cli, build-rust-libs]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+      - name: Generate SHA-256 checksums and extract release notes
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME}"
+          (cd release-artifacts && sha256sum * > checksums.txt)
+          awk -v ver="## [${VERSION}]" '
+            index($0, ver) == 1 { flag=1; next }
+            /^## \[/ && flag { exit }
+            flag { print }
+          ' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "PipeGo ${VERSION}" > release-notes.md
+          fi
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME}"
+          if gh release view "${VERSION}" >/dev/null 2>&1; then
+            gh release upload "${VERSION}" release-artifacts/* --clobber
+            gh release edit "${VERSION}" --notes-file release-notes.md
+          else
+            gh release create "${VERSION}" release-artifacts/* \
+              --title "PipeGo ${VERSION}" \
+              --notes-file release-notes.md
+          fi

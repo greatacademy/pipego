@@ -1,0 +1,58 @@
+# Changelog
+
+All notable changes to PipeGo will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [v0.1.0] - 2026-12-22
+
+Initial public release of **PipeGo** — a high-concurrency, low-latency Go (`CGO_ENABLED=0`) + targeted Rust framework and runtime for real-time voice and multimodal conversational AI agents, inspired by Pipecat (`v1.19.0`) and LiveKit / LiveKit Agents (`v1.14.1` / `1.9.6`).
+
+### Highlights
+
+- **Idiomatic Go Root Layout (13 Go Modules, Zero CGO)**:
+  - **Root module** (`github.com/greatacademy/pipego`, zero `replace` directives, 8 direct dependencies): core pipeline, frames, proto, audio, bus (`AsyncQueueBus` + `bus/pgmq`), worker, classifiers, expressive, turns, llm, flows, rtvi, otel, eval, all 11 AI providers, and lightweight transports (`websocket`, `local`, `daily`, `moq`, `avatar`).
+  - **12 optional submodules**: `bus/nats`, `bus/valkey`, `transports/webrtc`, `transports/whatsapp`, `transports/livekit`, `transports/sip`, `client`, `dsp`, `text`, `smartturn`, `cmd/pipego`, and `examples` (19 runnable apps).
+- **Core Runtime & Pipeline**:
+  - Sealed typed `frames.Frame` hierarchy with `AudioPool` zero-copy buffer reuse and Protobuf (`edition = "2023"`) contracts (`proto/`).
+  - Bidirectional priority `pipeline.Pipeline`, `ParallelPipeline`, `SyncParallelPipeline`, `ServiceSwitcher`, `Producer`/`Consumer` side-channels, `FileStorage`, `VideoInSampler`, predictive delegation, voicemail detection gate, SSRF/Origin/redaction security guards, and `BaseOutputTransport` 20ms audio pacing with atomic `InterruptionFrame` flushing.
+  - Full observer suite: latency, TTFB, turn tracking, function call, error, speaking, startup timing, structured log observers, and API-only OpenTelemetry (`otel/`).
+- **Distributed Workers & Bus**:
+  - `BaseWorker`, `PipelineWorker`, `WorkerRegistry`, Job RPC, `WorkerRunner`, `WorkerHealth` K8s draining, and dispatch routing.
+  - Pluggable `WorkerBus`: in-process `AsyncQueueBus`, NATS Core + JetStream (`bus/nats`), Valkey Pub/Sub (`bus/valkey`), and PostgreSQL PGMQ (`bus/pgmq`).
+- **Audio, DSP, SmartTurn & Text (Go + Rust)**:
+  - Codecs & audio (`audio/`): 48kHz Opus (`purego`), 16kHz G.722, G.711 A/μ-law, DTMF, `VADController`, `LoopMixer`, `BackgroundAudioPlayer`, disk & S3 SigV4 stream recording.
+  - Embedded Rust WASM (`dsp/`, `text/`): `rubato` windowed-sinc resampling, `nnnoiseless` RNNoise denoising, native 8kHz/16kHz Silero VAD v5, streaming sentence segmentation, expressive markup parsing, and 13 spoken TTS text transforms.
+  - Semantic end-of-turn (`smartturn/`): Whisper 80-bin Slaney Log-Mel + SmartTurn v3.2 pure-Go QDQ ONNX engine (zero CGO across all OS/arch) with optional `ort`/`purego` native `cdylib` acceleration (`smartturn/rust`).
+- **Turn Management, LLM, Expressive & Flows**:
+  - Full user turn start/stop/mute strategy suite, false-interruption pause/resume guard, `EagerUserTurnStopStrategy` + `SpeculationGate`, `EmptyUserTurnProcessor`, and dynamic `VADParamsUpdateFrame`.
+  - `llm.Context`, `ContextSummarizer`, word-aligned interruption truncation, `BaseTTSService` + `TTSCache` + stream pacer, Streamable HTTP + Stdio MCP client, and goal-oriented IVR.
+  - Paralinguistic classifiers (`classifiers/`), `expressive/` `PerceptionStore` + `ToneTaggerProcessor`, and dynamic `flows/` state machine.
+- **Transports & Client SDK Interoperability**:
+  - **WebRTC (`transports/webrtc`)**: Pion WebRTC v4 (Opus/G.722/PCMA/PCMU, VP8 video, Trickle ICE, Opus RED, Playout Delay, SmallWebRTC DataChannel `ping`/`trackStatus`/`peerLeft`, debug UI).
+  - **WebSocket (`transports/websocket`)**: RTVI JSON, Pipecat Protobuf serializer, and 8 cloud telephony serializers (Twilio, Telnyx, Plivo, Vonage, Genesys, Exotel, Jambonz, Amazon Connect).
+  - **LiveKit (`transports/livekit`)**, **SIP/SRTP (`transports/sip`)**, **WhatsApp Business Calling (`transports/whatsapp`)**, **Local (`transports/local`)**, and **Video Avatars (`transports/avatar`: Tavus, HeyGen, LemonSlice)**.
+  - **Daily (`transports/daily` + `daily/rust`)**: Daily REST client + zero-CGO `purego` runtime `libdaily_core` WebRTC bridge.
+  - **MoQ (`transports/moq` + `moq/rust`)**: Standard MoQ-Lite / Hang Rust bridge (`moq-net` + `hang` via `purego`) compatible with `@pipecat-ai/moq-transport`.
+  - **RTVI v1.0 (`rtvi/`) & `/start` Protocol**: Direct compatibility with official Pipecat JS, React, React Native, iOS, Android, and C++ SDKs plus PipeGo's Go `client/`.
+- **AI Providers (11 Packages in Root Module)**:
+  - OpenAI (Chat, Responses API `/v1/responses`, Whisper STT, ImageGen, TTS, Realtime WS), Anthropic, Google (Gemini SSE + Gemini Live WS), AWS (zero-SDK SigV4 Bedrock Converse, Polly, Transcribe), Deepgram, Cartesia, ElevenLabs, Azure (Speech TTS/STT + Azure AI Foundry Voice Live S2S WS), AssemblyAI, `speechextra` (Gladia, Soniox, Speechmatics, Fish Audio, MiniMax, Rime), and `openaicompat` (15 presets).
+- **CLI & Behavioral Evals (`cmd/pipego`, `eval/`)**:
+  - `pipego init [quickstart]`, `run`, `serve` (with `/start`, `/sessions/{id}/api/offer`, `/sessions/{id}/files`, `/ws`, `/healthz`, `/readyz`), `eval {run,suite,judge,smoke}`, `list`, `doctor`, and `version`.
+
+### Installation
+
+```bash
+# Core framework + all 11 AI providers + WebSocket/Daily/MoQ/Local/Avatar transports
+go get github.com/greatacademy/pipego@v0.1.0
+
+# Optional submodules (pick only what you need)
+go get github.com/greatacademy/pipego/transports/webrtc@v0.1.0
+go get github.com/greatacademy/pipego/transports/livekit@v0.1.0
+go get github.com/greatacademy/pipego/dsp@v0.1.0
+go get github.com/greatacademy/pipego/smartturn@v0.1.0
+
+# Install CLI binary
+go install github.com/greatacademy/pipego/cmd/pipego@v0.1.0
+```
