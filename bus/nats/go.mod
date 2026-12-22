@@ -3,7 +3,7 @@ module github.com/greatacademy/pipego/bus/nats
 go 1.27.2
 
 require (
-	github.com/greatacademy/pipego v0.1.0
+	github.com/greatacademy/pipego v0.1.1
 	github.com/nats-io/nats.go v1.56.0
 )
 
@@ -15,5 +15,3 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
-
-replace github.com/greatacademy/pipego => ../..

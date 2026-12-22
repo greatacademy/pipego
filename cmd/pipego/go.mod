@@ -3,11 +3,11 @@ module github.com/greatacademy/pipego/cmd/pipego
 go 1.27.2
 
 require (
-	github.com/greatacademy/pipego v0.1.0
-	github.com/greatacademy/pipego/dsp v0.1.0
-	github.com/greatacademy/pipego/smartturn v0.1.0
-	github.com/greatacademy/pipego/transports/sip v0.1.0
-	github.com/greatacademy/pipego/transports/webrtc v0.1.0
+	github.com/greatacademy/pipego v0.1.1
+	github.com/greatacademy/pipego/dsp v0.1.1
+	github.com/greatacademy/pipego/smartturn v0.1.1
+	github.com/greatacademy/pipego/transports/sip v0.1.1
+	github.com/greatacademy/pipego/transports/webrtc v0.1.1
 	github.com/spf13/cobra v1.10.2
 	gopkg.in/yaml.v3 v3.0.1
 )
@@ -48,12 +48,4 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
-)
-
-replace (
-	github.com/greatacademy/pipego => ../..
-	github.com/greatacademy/pipego/dsp => ../../dsp
-	github.com/greatacademy/pipego/smartturn => ../../smartturn
-	github.com/greatacademy/pipego/transports/sip => ../../transports/sip
-	github.com/greatacademy/pipego/transports/webrtc => ../../transports/webrtc
 )
