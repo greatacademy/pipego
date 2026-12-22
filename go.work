@@ -27,6 +27,7 @@ use (
 	./libs/bus/pgmq
 	./libs/bus/valkey
 	./libs/classifiers
+	./libs/client
 	./libs/dsp/go
 	./libs/eval
 	./libs/expressive
