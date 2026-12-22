@@ -46,7 +46,7 @@
 | **契约与 RPC** | **Protobuf（`edition = "2023"`）+ `buf` + Connect** | 强类型总线信封、Job RPC、UI 消息载荷与控制面 API（`libs/proto`） |
 | **分布式总线** | `AsyncQueueBus`（默认）；**NATS（Core + JetStream）**；**Valkey（`valkey-go`）**；**PostgreSQL PGMQ（`libs/bus/pgmq`）** | 统一 `WorkerBus` 抽象，支持可见性超时重试、UI 消息通道与 K8s 优雅排空 |
 | **可观测性** | **OpenTelemetry API** + `log/slog` 观测器 | 全链路语音延迟、TTFB、轮次追踪、打断指标与结构化 LLM/STT/Metrics/Debug 日志观测器 |
-| **命令行与配置** | **Cobra** + YAML/TOML/JSON/`PIPEGO_*` 分层配置 | `pipego serve`、`pipego run`、`pipego eval`、`pipego smartturn`、`pipego init` |
+| **命令行与配置** | **Cobra** + YAML/TOML/JSON/`PIPEGO_*` 分层配置 | `pipego init`、`pipego run`、`pipego serve`、`pipego eval`、`pipego list`、`pipego doctor`、`pipego version` |
 | **工具链与仓库编排** | **`mise` + `Nx` + `golangci-lint v2`（含 `depguard`）** | 锁定工具版本、增量 `affected` CI、强制模块依赖边界 |
 
 ---
@@ -120,7 +120,7 @@ pipego/
 │       └── openaicompat/           # 15 家 OpenAI 兼容预设（Groq + GroqWhisper、DeepSeek、Ollama、OpenRouter、xAI、Mistral、Together、Cerebras、Fireworks、Qwen、SambaNova、Perplexity、Nebius、Novita、Baseten）
 │
 ├── apps/
-│   └── pipego/                     # [Go] CLI（serve、run、eval、eval-smoke、smartturn、init、version）
+│   └── pipego/                     # [Go] CLI（init、run、serve、eval、list、doctor、version）
 │
 ├── tools/
 │   ├── nx-go/                      # Nx Go 模块推断插件

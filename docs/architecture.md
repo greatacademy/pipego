@@ -46,7 +46,7 @@
 | **Contracts & RPC** | **Protobuf (`edition = "2023"`) + `buf` + Connect** | Typed bus envelopes, Job RPC, UI payloads, and control APIs (`libs/proto`) |
 | **Distributed Bus** | `AsyncQueueBus` (default); **NATS (Core + JetStream)**; **Valkey (`valkey-go`)**; **PostgreSQL PGMQ (`libs/bus/pgmq`)** | Pluggable behind `WorkerBus` with durable visibility timeouts, UI channels, and K8s graceful draining |
 | **Observability** | **OpenTelemetry API** + `log/slog` observers | Latency, TTFB, turn tracking, interruption metrics, and structured LLM/STT/Metrics/Debug log observers |
-| **CLI & Config** | **Cobra** + Layered YAML/TOML/JSON/`PIPEGO_*` loader | `pipego serve`, `pipego run`, `pipego eval`, `pipego smartturn`, `pipego init` |
+| **CLI & Config** | **Cobra** + Layered YAML/TOML/JSON/`PIPEGO_*` loader | `pipego init`, `pipego run`, `pipego serve`, `pipego eval`, `pipego list`, `pipego doctor`, `pipego version` |
 | **Toolchain & Monorepo** | **`mise` + `Nx` + `golangci-lint v2` (`depguard`)** | Reproducible tool versions, incremental `affected` CI, strict module boundaries |
 
 ---
@@ -120,7 +120,7 @@ pipego/
 │       └── openaicompat/           # 15 OpenAI-compatible presets (Groq + GroqWhisper, DeepSeek, Ollama, OpenRouter, xAI, Mistral, Together, Cerebras, Fireworks, Qwen, SambaNova, Perplexity, Nebius, Novita, Baseten)
 │
 ├── apps/
-│   └── pipego/                     # [Go] CLI (serve, run, eval, eval-smoke, smartturn, init, version)
+│   └── pipego/                     # [Go] CLI (init, run, serve, eval, list, doctor, version)
 │
 ├── tools/
 │   ├── nx-go/                      # Nx Go module inference plugin
