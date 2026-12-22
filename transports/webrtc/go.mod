@@ -3,7 +3,7 @@ module github.com/greatacademy/pipego/transports/webrtc
 go 1.27.2
 
 require (
-	github.com/greatacademy/pipego v0.0.0
+	github.com/greatacademy/pipego v0.1.0
 	github.com/pion/webrtc/v4 v4.2.30
 )
 
@@ -32,5 +32,3 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 )
-
-replace github.com/greatacademy/pipego => ../..
