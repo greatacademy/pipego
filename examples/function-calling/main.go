@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/greatacademy/pipego/libs/llm"
+	"github.com/greatacademy/pipego/llm"
 )
 
 func buildToolContext() *llm.Context {

@@ -10,8 +10,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/greatacademy/pipego/libs/bus"
-	"github.com/greatacademy/pipego/libs/worker"
+	"github.com/greatacademy/pipego/bus"
+	"github.com/greatacademy/pipego/worker"
 )
 
 type debateSummary struct {

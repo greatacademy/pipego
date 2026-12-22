@@ -13,11 +13,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/greatacademy/pipego/libs/audio"
-	"github.com/greatacademy/pipego/libs/eval"
-	"github.com/greatacademy/pipego/libs/frames"
-	"github.com/greatacademy/pipego/libs/llm"
-	"github.com/greatacademy/pipego/libs/pipeline"
+	"github.com/greatacademy/pipego/audio"
+	"github.com/greatacademy/pipego/eval"
+	"github.com/greatacademy/pipego/frames"
+	"github.com/greatacademy/pipego/llm"
+	"github.com/greatacademy/pipego/pipeline"
 )
 
 func runResilientAgentDemo(ctx context.Context) (*eval.SessionReport, string, error) {

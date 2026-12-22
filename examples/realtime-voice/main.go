@@ -17,10 +17,10 @@ import (
 
 	ws "github.com/coder/websocket"
 
-	"github.com/greatacademy/pipego/libs/frames"
-	"github.com/greatacademy/pipego/libs/llm"
-	"github.com/greatacademy/pipego/libs/pipeline"
-	"github.com/greatacademy/pipego/libs/providers/openai"
+	"github.com/greatacademy/pipego/frames"
+	"github.com/greatacademy/pipego/llm"
+	"github.com/greatacademy/pipego/pipeline"
+	"github.com/greatacademy/pipego/providers/openai"
 )
 
 func buildRealtimeContext() *llm.Context {

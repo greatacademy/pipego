@@ -9,7 +9,7 @@ import (
 
 	ws "github.com/coder/websocket"
 
-	webrtctransport "github.com/greatacademy/pipego/libs/transports/webrtc"
+	webrtctransport "github.com/greatacademy/pipego/transports/webrtc"
 )
 
 func TestTransportsShowcaseExample(t *testing.T) {

@@ -7,19 +7,23 @@ const { join } = require('node:path');
 // platform, so project roots and source files are built with path.posix.
 const { basename, dirname, join: joinPosix } = require('node:path').posix;
 
-const MODULE_PREFIX = 'github.com/greatacademy/pipego/';
-
-const KINDS = {
-  apps: 'app',
-  libs: 'lib',
-  tools: 'tool',
-  examples: 'example',
-};
+const ROOT_MODULE = 'github.com/greatacademy/pipego';
+const MODULE_PREFIX = `${ROOT_MODULE}/`;
 
 function kindOf(root) {
-  if (root.startsWith('libs/transports/')) return 'transport';
-  if (root.startsWith('libs/providers/')) return 'provider';
-  return KINDS[root.split('/')[0]] ?? 'other';
+  if (root === '.') return 'lib';
+  if (root.startsWith('cmd/')) return 'app';
+  if (root.startsWith('transports/')) return 'transport';
+  if (root.startsWith('providers/')) return 'provider';
+  if (root === 'examples' || root.startsWith('examples/')) return 'example';
+  if (root.startsWith('tools/')) return 'tool';
+  return 'lib';
+}
+
+function projectNameOf(root) {
+  if (root === '.') return 'pipego-core';
+  if (root.startsWith('bus/')) return `bus-${basename(root)}`;
+  return basename(root);
 }
 
 function run(command, root, extra = {}) {
@@ -47,14 +51,21 @@ function goTargets(root, workspaceRoot) {
       env: { GOWORK: 'off' },
     }),
   };
-  if (existsSync(join(workspaceRoot, root, 'buf.yaml'))) {
-    targets.generate = run('buf generate && buf build -o descriptor/pipego.binpb', root, {
+  const protoDir = root === '.' ? 'proto' : root;
+  if (existsSync(join(workspaceRoot, protoDir, 'buf.yaml'))) {
+    targets.generate = run('buf generate && buf build -o descriptor/pipego.binpb', protoDir, {
       cache: false,
-      outputs: ['{projectRoot}/gen', '{projectRoot}/descriptor/pipego.binpb'],
+      outputs: [
+        `{workspaceRoot}/${protoDir}/gen`,
+        `{workspaceRoot}/${protoDir}/descriptor/pipego.binpb`,
+      ],
     });
-    targets['buf-lint'] = run('buf lint && buf format --diff --exit-code', root, {
+    targets['buf-lint'] = run('buf lint && buf format --diff --exit-code', protoDir, {
       cache: true,
-      inputs: ['{projectRoot}/**/*.proto', '{projectRoot}/buf.yaml'],
+      inputs: [
+        `{workspaceRoot}/${protoDir}/**/*.proto`,
+        `{workspaceRoot}/${protoDir}/buf.yaml`,
+      ],
     });
   }
   return targets;
@@ -66,9 +77,7 @@ const createNodesFn = async (configFiles, _options, context) =>
     .map((file) => {
       const root = dirname(file);
       const kind = kindOf(root);
-      // A Go module named go/ beside other sources, such as the Go host of
-      // a Rust library, is named after its parent: libs/dsp/go is dsp-go.
-      const name = basename(root) === 'go' ? `${basename(dirname(root))}-go` : basename(root);
+      const name = projectNameOf(root);
       return [
         file,
         {
@@ -88,7 +97,7 @@ const createNodesFn = async (configFiles, _options, context) =>
 const createNodesV2 = ['**/go.mod', createNodesFn];
 
 const REQUIRE_RE = new RegExp(
-  `^\\s*(?:require\\s+)?(${MODULE_PREFIX.replaceAll('.', '\\.')}\\S+)\\s+v`,
+  `^\\s*(?:require\\s+)?(${ROOT_MODULE.replaceAll('.', '\\.')}(?:/\\S+)?)\\s+v`,
   'gm',
 );
 
@@ -97,16 +106,16 @@ function createDependencies(_options, context) {
   for (const [key, project] of Object.entries(context.projects)) {
     const root = project.root ?? key;
     if (existsSync(join(context.workspaceRoot, root, 'go.mod'))) {
-      byModule.set(MODULE_PREFIX + root, project.name ?? key);
+      const modulePath = root === '.' ? ROOT_MODULE : MODULE_PREFIX + root;
+      byModule.set(modulePath, { name: project.name ?? key, root });
     }
   }
 
   const deps = [];
-  for (const [modulePath, source] of byModule) {
-    const root = modulePath.slice(MODULE_PREFIX.length);
+  for (const [, { name: source, root }] of byModule) {
     const goMod = readFileSync(join(context.workspaceRoot, root, 'go.mod'), 'utf8');
     for (const [, required] of goMod.matchAll(REQUIRE_RE)) {
-      const target = byModule.get(required);
+      const target = byModule.get(required)?.name;
       if (target && target !== source) {
         deps.push({ source, target, type: 'static', sourceFile: joinPosix(root, 'go.mod') });
       }

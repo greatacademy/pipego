@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/greatacademy/pipego/libs/audio"
+	"github.com/greatacademy/pipego/audio"
 )
 
 func TestS3RecordingExample(t *testing.T) {

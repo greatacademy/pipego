@@ -8,7 +8,7 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/greatacademy/pipego/libs/worker"
+	"github.com/greatacademy/pipego/worker"
 )
 
 func main() {

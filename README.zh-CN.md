@@ -9,6 +9,7 @@
 - [架构与可行性蓝图](docs/architecture.zh-CN.md)
 - [Pipecat 功能与测试对照表](docs/pipecat-parity.zh-CN.md)
 - [LiveKit 与 LiveKit Agents 借鉴设计](docs/livekit-inspirations.zh-CN.md)
+- [客户端接入指南](docs/client-integration.zh-CN.md)
 - [AI 代理与开发者指南](AGENTS.zh-CN.md)
 
 ## 开发环境快速开始
@@ -16,5 +17,5 @@
 ```bash
 mise install
 pnpm install
-pnpm nx run-many -t build test lint tidy-check
+pnpm nx run-many -t build test lint tidy-check buf-lint
 ```

@@ -12,14 +12,14 @@ PipeGo implements the standard **RTVI**, **SmallWebRTC**, **WebSocket (Protobuf 
 
 | Client SDK | Platform / Language | Compatible Transports | PipeGo Server Module / Mode |
 | :--- | :--- | :--- | :--- |
-| **`@pipecat-ai/client-js`** | Web / TypeScript / JS | SmallWebRTC, WebSocket (Protobuf), Daily, MoQ-Lite/Hang | `pipego serve` (`webrtc`, `ws --ws-serializer protobuf`), `libs/transports/{daily,moq}` |
+| **`@pipecat-ai/client-js`** | Web / TypeScript / JS | SmallWebRTC, WebSocket (Protobuf), Daily, MoQ-Lite/Hang | `pipego serve` (`webrtc`, `ws --ws-serializer protobuf`), `transports/{daily,moq}` |
 | **`@pipecat-ai/client-react`** | React / Next.js | Same as `@pipecat-ai/client-js` | Same as above |
-| **React Native (`@pipecat-ai/react-native-*`)** | iOS & Android (RN) | `RNSmallWebRTCTransport`, `RNDailyTransport` | `pipego serve --transport webrtc`, `libs/transports/daily` |
-| **`pipecat-client-ios`** | iOS (Swift) | `SmallWebRTCTransport`, `DailyTransport`, `WebSocketTransport` | `pipego serve` (`webrtc`, `ws --ws-serializer protobuf`), `libs/transports/daily` |
-| **`pipecat-client-android`** | Android (Kotlin) | `SmallWebRTCTransport`, `DailyTransport`, `WebSocketTransport` | `pipego serve` (`webrtc`, `ws --ws-serializer protobuf`), `libs/transports/daily` |
-| **`pipecat-client-cxx`** | Linux / macOS / Windows / Embedded (C++17) | `WebSocketTransport` (Protobuf), `DailyTransport` | `pipego serve --transport ws --ws-serializer protobuf`, `libs/transports/daily` |
-| **`libs/client`** | Go microservices, IoT, load testing | RTVI WebSocket, SmallWebRTC (`Trickle ICE`) | `pipego serve` (`ws`, `webrtc`) |
-| **LiveKit Client SDKs** | Web, iOS, Android, Flutter, C++, Unity | LiveKit Room (SFU) | `libs/transports/livekit` |
+| **React Native (`@pipecat-ai/react-native-*`)** | iOS & Android (RN) | `RNSmallWebRTCTransport`, `RNDailyTransport` | `pipego serve --transport webrtc`, `transports/daily` |
+| **`pipecat-client-ios`** | iOS (Swift) | `SmallWebRTCTransport`, `DailyTransport`, `WebSocketTransport` | `pipego serve` (`webrtc`, `ws --ws-serializer protobuf`), `transports/daily` |
+| **`pipecat-client-android`** | Android (Kotlin) | `SmallWebRTCTransport`, `DailyTransport`, `WebSocketTransport` | `pipego serve` (`webrtc`, `ws --ws-serializer protobuf`), `transports/daily` |
+| **`pipecat-client-cxx`** | Linux / macOS / Windows / Embedded (C++17) | `WebSocketTransport` (Protobuf), `DailyTransport` | `pipego serve --transport ws --ws-serializer protobuf`, `transports/daily` |
+| **`client`** | Go microservices, IoT, load testing | RTVI WebSocket, SmallWebRTC (`Trickle ICE`) | `pipego serve` (`ws`, `webrtc`) |
+| **LiveKit Client SDKs** | Web, iOS, Android, Flutter, C++, Unity | LiveKit Room (SFU) | `transports/livekit` |
 
 ---
 
@@ -57,9 +57,9 @@ pipego serve \
 
 ### 2.2 Native Room & Relay Transports (Embedded in Go Services)
 
-- **Daily (`libs/transports/daily`, `daily.NewNativeTransport`)**: Loads `libpipego_daily` (`cd libs/transports/daily/rust && cargo build --release`) and Daily's official `libdaily_core` (from `daily-co/daily-core-sdk` Releases, configured via `PIPEGO_DAILY_CORE_LIB_PATH`) with zero CGO via `ebitengine/purego`. Joins real Daily.co rooms using per-session custom audio/video tracks, participant renderers, RTVI `app-message`, transcription, recording, and SIP dial-in/dial-out.
-- **MoQ-Lite / Hang (`libs/transports/moq`, `moq.NewNativeTransport`)**: Loads `libpipego_moq` (`cd libs/transports/moq/rust && cargo build --release`) via `ebitengine/purego`. Connects to standard MoQ relays (`https://`, `moqt://`, `wss://`) and publishes standard `catalog.json` (`audio/data` 48 kHz Opus with a 25s producer lookahead cap + `transcript.json.z` `mode: "stream"` with `(epoch, seq)` deduplication).
-- **LiveKit (`libs/transports/livekit`)**: Pure-Go `livekit/server-sdk-go/v2` agent participant joining any self-hosted or LiveKit Cloud room.
+- **Daily (`transports/daily`, `daily.NewNativeTransport`)**: Loads `libpipego_daily` (`cd transports/daily/rust && cargo build --release`) and Daily's official `libdaily_core` (from `daily-co/daily-core-sdk` Releases, configured via `PIPEGO_DAILY_CORE_LIB_PATH`) with zero CGO via `ebitengine/purego`. Joins real Daily.co rooms using per-session custom audio/video tracks, participant renderers, RTVI `app-message`, transcription, recording, and SIP dial-in/dial-out.
+- **MoQ-Lite / Hang (`transports/moq`, `moq.NewNativeTransport`)**: Loads `libpipego_moq` (`cd transports/moq/rust && cargo build --release`) via `ebitengine/purego`. Connects to standard MoQ relays (`https://`, `moqt://`, `wss://`) and publishes standard `catalog.json` (`audio/data` 48 kHz Opus with a 25s producer lookahead cap + `transcript.json.z` `mode: "stream"` with `(epoch, seq)` deduplication).
+- **LiveKit (`transports/livekit`)**: Pure-Go `livekit/server-sdk-go/v2` agent participant joining any self-hosted or LiveKit Cloud room.
 
 ---
 
@@ -71,7 +71,7 @@ Choose the transport plugin that matches your deployment:
 
 #### SmallWebRTC (Recommended for Direct Single-Server Deployments)
 
-PipeGo's `libs/transports/webrtc` implements the full SmallWebRTC DataChannel contract: in-band `"ping: <ts>"` → `"pong: <ts>"` keep-alive, `signalling` `trackStatus`, `renegotiate`, and `peerLeft` on disconnect.
+PipeGo's `transports/webrtc` implements the full SmallWebRTC DataChannel contract: in-band `"ping: <ts>"` → `"pong: <ts>"` keep-alive, `signalling` `trackStatus`, `renegotiate`, and `peerLeft` on disconnect.
 
 ```ts
 import { PipecatClient } from "@pipecat-ai/client-js";
@@ -190,7 +190,7 @@ export function App() {
 
 ### 3.3 React Native (`@pipecat-ai/react-native-*`)
 
-Pair `@pipecat-ai/client-js` with either `@pipecat-ai/react-native-small-webrtc-transport` (against `pipego serve --transport webrtc`) or `@pipecat-ai/react-native-daily-transport` (against `libs/transports/daily`):
+Pair `@pipecat-ai/client-js` with either `@pipecat-ai/react-native-small-webrtc-transport` (against `pipego serve --transport webrtc`) or `@pipecat-ai/react-native-daily-transport` (against `transports/daily`):
 
 ```ts
 import { PipecatClient } from "@pipecat-ai/client-js";
@@ -207,7 +207,7 @@ await client.startBotAndConnect({ endpoint: "https://your-pipego-host/start" });
 
 ### 3.4 iOS / Swift (`pipecat-client-ios`)
 
-Add `pipecat-client-ios` together with `pipecat-client-ios-small-webrtc` (for direct `pipego serve`) or `pipecat-client-ios-daily` (for `libs/transports/daily`) via Swift Package Manager:
+Add `pipecat-client-ios` together with `pipecat-client-ios-small-webrtc` (for direct `pipego serve`) or `pipecat-client-ios-daily` (for `transports/daily`) via Swift Package Manager:
 
 ```swift
 import PipecatClientIOS
@@ -233,7 +233,7 @@ For Daily rooms backed by `daily.NewNativeTransport`, swap `SmallWebRTCTransport
 
 ### 3.5 Android / Kotlin (`pipecat-client-android`)
 
-Add `ai.pipecat:client` with `ai.pipecat:small-webrtc-transport` (for direct `pipego serve`) or `ai.pipecat:daily-transport` (for `libs/transports/daily`):
+Add `ai.pipecat:client` with `ai.pipecat:small-webrtc-transport` (for direct `pipego serve`) or `ai.pipecat:daily-transport` (for `transports/daily`):
 
 ```kotlin
 import ai.pipecat.client.PipecatClient
@@ -284,13 +284,13 @@ client.send_text("Hello from C++!");
 
 ---
 
-## 4. Pure-Go Client & Load Testing (`libs/client`)
+## 4. Pure-Go Client & Load Testing (`client`)
 
-PipeGo ships a zero-CGO pure-Go client library in `libs/client` for Go microservices, embedded Linux / robotics devices, end-to-end tests, and high-concurrency load testing:
+PipeGo ships a zero-CGO pure-Go client library in `client` for Go microservices, embedded Linux / robotics devices, end-to-end tests, and high-concurrency load testing:
 
 - **RTVI WebSocket (`client.DialRTVI`)**:
   ```go
-  import "github.com/greatacademy/pipego/libs/client"
+  import "github.com/greatacademy/pipego/client"
 
   c, err := client.DialRTVI(ctx, "ws://localhost:7860/ws", client.RTVIConfig{
       OnBotText: func(text string) { log.Println("Bot:", text) },
@@ -309,7 +309,7 @@ PipeGo ships a zero-CGO pure-Go client library in `libs/client` for Go microserv
 
 ## 5. Multi-Party & Global Edge WebRTC via LiveKit SDKs
 
-When deploying with `libs/transports/livekit`, connect Web, iOS, Android, Flutter, C++, or Unity clients using the official LiveKit Client SDKs directly to your LiveKit Server while PipeGo joins the room as an agent participant.
+When deploying with `transports/livekit`, connect Web, iOS, Android, Flutter, C++, or Unity clients using the official LiveKit Client SDKs directly to your LiveKit Server while PipeGo joins the room as an agent participant.
 
 ---
 

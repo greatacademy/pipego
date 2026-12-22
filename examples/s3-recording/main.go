@@ -13,9 +13,9 @@ import (
 	"os"
 	"sync"
 
-	"github.com/greatacademy/pipego/libs/audio"
-	"github.com/greatacademy/pipego/libs/frames"
-	"github.com/greatacademy/pipego/libs/pipeline"
+	"github.com/greatacademy/pipego/audio"
+	"github.com/greatacademy/pipego/frames"
+	"github.com/greatacademy/pipego/pipeline"
 )
 
 type uploadedObject struct {

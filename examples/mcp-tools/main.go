@@ -11,7 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 
-	"github.com/greatacademy/pipego/libs/llm"
+	"github.com/greatacademy/pipego/llm"
 )
 
 type rpcRequest struct {

@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"github.com/greatacademy/pipego/libs/llm"
+	"github.com/greatacademy/pipego/llm"
 )
 
 func TestOnboardingFlowExample(t *testing.T) {

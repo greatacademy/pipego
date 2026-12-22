@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/greatacademy/pipego/libs/llm"
+	"github.com/greatacademy/pipego/llm"
 )
 
 func saveContext(path string, lctx *llm.Context) error {

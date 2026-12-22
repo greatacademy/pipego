@@ -11,13 +11,13 @@ import (
 	"os"
 	"time"
 
-	"github.com/greatacademy/pipego/libs/audio"
-	"github.com/greatacademy/pipego/libs/frames"
-	"github.com/greatacademy/pipego/libs/pipeline"
-	"github.com/greatacademy/pipego/libs/rtvi"
-	siptransport "github.com/greatacademy/pipego/libs/transports/sip"
-	webrtctransport "github.com/greatacademy/pipego/libs/transports/webrtc"
-	wstransport "github.com/greatacademy/pipego/libs/transports/websocket"
+	"github.com/greatacademy/pipego/audio"
+	"github.com/greatacademy/pipego/frames"
+	"github.com/greatacademy/pipego/pipeline"
+	"github.com/greatacademy/pipego/rtvi"
+	siptransport "github.com/greatacademy/pipego/transports/sip"
+	webrtctransport "github.com/greatacademy/pipego/transports/webrtc"
+	wstransport "github.com/greatacademy/pipego/transports/websocket"
 )
 
 func buildEchoAgentPipeline(ctx context.Context, in, out pipeline.Processor) *pipeline.Pipeline {

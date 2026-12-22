@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/greatacademy/pipego/libs/llm"
-	"github.com/greatacademy/pipego/libs/pipeline"
-	wstransport "github.com/greatacademy/pipego/libs/transports/websocket"
+	"github.com/greatacademy/pipego/llm"
+	"github.com/greatacademy/pipego/pipeline"
+	wstransport "github.com/greatacademy/pipego/transports/websocket"
 )
 
 func buildTelephonyProcessors(onClassified func(pipeline.VoicemailClassification)) []pipeline.Processor {

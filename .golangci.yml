@@ -15,62 +15,68 @@ linters:
     - usestdlibvars
   settings:
     depguard:
-      # Enforces the dependency direction in docs/architecture.md §5.
+      # Enforces the dependency direction in docs/architecture.md §4.
       # When both allow and deny match, the longer (more specific) pattern wins.
       rules:
-        libs-core-no-upper:
+        core-no-upper:
           files:
-            - "**/libs/**"
-            - "!**/libs/transports/**"
-            - "!**/libs/providers/**"
+            - "**/*.go"
+            - "!**/transports/**"
+            - "!**/providers/**"
+            - "!**/cmd/**"
+            - "!**/examples/**"
           deny:
-            - pkg: github.com/greatacademy/pipego/apps
-              desc: "libs must not import apps"
-            - pkg: github.com/greatacademy/pipego/libs/transports
-              desc: "core libs must not import libs/transports"
-            - pkg: github.com/greatacademy/pipego/libs/providers
-              desc: "core libs must not import libs/providers"
+            - pkg: github.com/greatacademy/pipego/cmd
+              desc: "libraries must not import cmd"
+            - pkg: github.com/greatacademy/pipego/transports
+              desc: "core packages must not import transports"
+            - pkg: github.com/greatacademy/pipego/providers
+              desc: "core packages must not import providers"
             - pkg: github.com/greatacademy/pipego/examples
-              desc: "libs must not import examples"
+              desc: "libraries must not import examples"
         frames-bottom:
           list-mode: lax
-          files: ["**/libs/frames/**"]
+          files: ["**/frames/**"]
           deny:
             - pkg: github.com/greatacademy/pipego
-              desc: "libs/frames is the bottom library and may only depend on libs/proto"
+              desc: "frames is the bottom package and may only depend on proto"
           allow:
             - "$gostd"
-            - github.com/greatacademy/pipego/libs/frames
-            - github.com/greatacademy/pipego/libs/proto
+            - github.com/greatacademy/pipego/frames
+            - github.com/greatacademy/pipego/proto
         transports:
           list-mode: lax
-          files: ["**/libs/transports/**"]
+          files: ["**/transports/**"]
           deny:
-            - pkg: github.com/greatacademy/pipego/apps
-              desc: "transports must not import apps"
-            - pkg: github.com/greatacademy/pipego/libs/providers
+            - pkg: github.com/greatacademy/pipego/cmd
+              desc: "transports must not import cmd"
+            - pkg: github.com/greatacademy/pipego/providers
               desc: "transports must not import providers"
             - pkg: github.com/greatacademy/pipego/examples
               desc: "transports must not import examples"
         providers:
           list-mode: lax
-          files: ["**/libs/providers/**"]
+          files: ["**/providers/**"]
           deny:
-            - pkg: github.com/greatacademy/pipego/apps
-              desc: "providers must not import apps"
-            - pkg: github.com/greatacademy/pipego/libs/transports
+            - pkg: github.com/greatacademy/pipego/cmd
+              desc: "providers must not import cmd"
+            - pkg: github.com/greatacademy/pipego/transports
               desc: "providers must not import transports"
             - pkg: github.com/greatacademy/pipego/examples
               desc: "providers must not import examples"
         otel-sdk:
-          files: ["**/libs/**", "!$test"]
+          files:
+            - "**/*.go"
+            - "!**/cmd/**"
+            - "!**/examples/**"
+            - "!$test"
           deny:
             - pkg: go.opentelemetry.io/otel/sdk
-              desc: "libraries use the OpenTelemetry API only; apps install the SDK"
+              desc: "libraries use the OpenTelemetry API only; cmd/examples install the SDK"
             - pkg: go.opentelemetry.io/otel/exporters
-              desc: "libraries use the OpenTelemetry API only; apps configure exporters"
+              desc: "libraries use the OpenTelemetry API only; cmd/examples configure exporters"
             - pkg: go.opentelemetry.io/contrib/exporters
-              desc: "libraries use the OpenTelemetry API only; apps configure exporters"
+              desc: "libraries use the OpenTelemetry API only; cmd/examples configure exporters"
   exclusions:
     generated: strict
     presets:

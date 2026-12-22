@@ -1,5 +1,5 @@
 // Example flows-bot demonstrates a multi-stage onboarding conversation using
-// PipeGo's libs/flows state machine with tool-driven node transitions.
+// PipeGo's flows state machine with tool-driven node transitions.
 package main
 
 import (
@@ -7,8 +7,8 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/greatacademy/pipego/libs/flows"
-	"github.com/greatacademy/pipego/libs/llm"
+	"github.com/greatacademy/pipego/flows"
+	"github.com/greatacademy/pipego/llm"
 )
 
 func buildOnboardingFlow(lctx *llm.Context) *flows.FlowManager {

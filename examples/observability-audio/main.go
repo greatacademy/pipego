@@ -11,11 +11,11 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/greatacademy/pipego/libs/audio"
-	"github.com/greatacademy/pipego/libs/eval"
-	"github.com/greatacademy/pipego/libs/frames"
-	pipeotel "github.com/greatacademy/pipego/libs/otel"
-	"github.com/greatacademy/pipego/libs/pipeline"
+	"github.com/greatacademy/pipego/audio"
+	"github.com/greatacademy/pipego/eval"
+	"github.com/greatacademy/pipego/frames"
+	pipeotel "github.com/greatacademy/pipego/otel"
+	"github.com/greatacademy/pipego/pipeline"
 )
 
 type observabilityResult struct {

@@ -14,10 +14,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/greatacademy/pipego/libs/frames"
-	"github.com/greatacademy/pipego/libs/pipeline"
-	"github.com/greatacademy/pipego/libs/rtvi"
-	wstransport "github.com/greatacademy/pipego/libs/transports/websocket"
+	"github.com/greatacademy/pipego/frames"
+	"github.com/greatacademy/pipego/pipeline"
+	"github.com/greatacademy/pipego/rtvi"
+	wstransport "github.com/greatacademy/pipego/transports/websocket"
 )
 
 // PTTGateProcessor forwards user audio and transcriptions only while push-to-talk

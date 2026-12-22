@@ -8,7 +8,7 @@ node_modules/
 # build outputs
 dist/
 /bin/
-/apps/pipego/pipego
+/cmd/pipego/pipego
 /examples/voice-bot/voice-bot
 /examples/multi-worker/multi-worker
 /examples/flows-bot/flows-bot

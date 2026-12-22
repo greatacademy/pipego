@@ -9,7 +9,7 @@
 | [docs/architecture.zh-CN.md](docs/architecture.zh-CN.md) | 定位与原则、可行性分析、Go + Rust 混用架构、技术选型、目录结构、依赖规则与路线图 |
 | [docs/pipecat-parity.zh-CN.md](docs/pipecat-parity.zh-CN.md) | Pipecat（`v1.19.0`）→ PipeGo 功能与测试对照矩阵 |
 | [docs/livekit-inspirations.zh-CN.md](docs/livekit-inspirations.zh-CN.md) | 参考 LiveKit（`v1.14.1`）与 LiveKit Agents（`livekit-agents@1.9.6`）的架构与工程借鉴设计 |
-| [docs/client-integration.zh-CN.md](docs/client-integration.zh-CN.md) | Pipecat 官方全平台 SDK（JS、React、React Native、iOS、Android、C++）、LiveKit SDK、Go `libs/client` 与 `/start` + RTVI 接入指南 |
+| [docs/client-integration.zh-CN.md](docs/client-integration.zh-CN.md) | Pipecat 官方全平台 SDK（JS、React、React Native、iOS、Android、C++）、LiveKit SDK、Go `client` 与 `/start` + RTVI 接入指南 |
 
 ## 项目概览
 
@@ -27,24 +27,26 @@ pnpm nx affected -t build test lint tidy-check        # 仅检查受影响的项
 pnpm nx show projects                                 # 列出自动推断的项目
 ```
 
-每个 Go 模块均可脱离 Nx 独立运行：`cd libs/frames && go test -race ./...`。
+每个 Go 模块均可脱离 Nx 独立运行：`go test -race ./frames/...`（根模块）或 `cd transports/webrtc && go test -race ./...`（可选子模块）。
 
 ## Go 约定
 
 ### 模块与依赖
-- `apps/*`、`libs/*`、`libs/transports/*`、`libs/providers/*`、`tools/*`、`examples/*` 下的每个 Go 项目均为独立模块，模块路径为 `github.com/greatacademy/pipego/<dir>`，`go` 版本统一为 `1.27.2`。
-- 仓库内依赖**同时**写入 `go.work` 和各自 `go.mod` 的 `require` + 相对路径 `replace`，确保 `GOWORK=off go mod tidy` 正常工作：
+- PipeGo 采用地道 Go 根目录布局，收敛为 **13 个 Go 模块**（`go` 版本统一为 `1.27.2`）：
+  - **根模块**（`github.com/greatacademy/pipego`，零 `replace` 指令）：包含全部轻量核心包（`audio`、`bus`、`bus/pgmq`、`classifiers`、`eval`、`expressive`、`flows`、`frames`、`llm`、`otel`、`pipeline`、`proto`、`rtvi`、`turns`、`worker`）、全部 11 个 `providers/*` 及轻量传输层（`transports/{avatar,daily,local,moq,websocket}`）。
+  - **12 个可选/重型子模块**：`bus/nats`、`bus/valkey`、`transports/webrtc`、`transports/whatsapp`、`transports/livekit`、`transports/sip`、`client`、`dsp`、`text`、`smartturn`、`cmd/pipego` 与 `examples`。
+- 子模块的仓库内依赖**同时**写入 `go.work` 和各自 `go.mod` 的 `require` + 相对路径 `replace`，确保 `GOWORK=off go mod tidy` 正常工作：
   ```bash
-  go mod edit -require=github.com/greatacademy/pipego/libs/frames@v0.0.0 -replace=github.com/greatacademy/pipego/libs/frames=../frames
+  go mod edit -require=github.com/greatacademy/pipego@v0.0.0 -replace=github.com/greatacademy/pipego=../..
   GOWORK=off go mod tidy
   ```
-- 新增模块：创建目录 → `go mod init github.com/greatacademy/pipego/<dir>` → 设置 `go 1.27.2` → 加入 `go.work`。Nx 会从 `go.mod` 自动推断项目。
+- 新增子模块（仅当需要隔离重型外部依赖或大体积内嵌资产时）：创建目录 → `go mod init github.com/greatacademy/pipego/<dir>` → 设置 `go 1.27.2` → 加入 `go.work`。Nx 会从 `go.mod` 自动推断项目。
 - [docs/architecture.zh-CN.md §4](docs/architecture.zh-CN.md#4-仓库目录结构与依赖方向) 中的依赖方向由 `.golangci.yml` 中的 `depguard` 强制。
 
 ### 第三方依赖与零 CGO
 - **Go 侧零 CGO**：所有 Go 模块均以 `CGO_ENABLED=0` 构建。原生音频 DSP 与轻量 ML 推理放在 Rust 中，经 `wazero`（内嵌 WASM）、`purego`（动态 `cdylib`）或 Sidecar 接入。
 - 标准库或 `golang.org/x/*` 能满足的不引入第三方依赖。
-- 库模块（`libs/**`）仅导入 OpenTelemetry API，不导入 `otel/sdk` 或导出器；由 `apps/` 统一装配。
+- 库包仅导入 OpenTelemetry API，不导入 `otel/sdk` 或导出器；由 `cmd/` 与 `examples/` 统一装配。
 
 ### 代码风格
 - 格式化：`gofumpt` + `goimports`（本地前缀 `github.com/greatacademy/pipego`），由 `golangci-lint` 检查。
@@ -56,7 +58,7 @@ pnpm nx show projects                                 # 列出自动推断的项
 - 每个包均提供 `doc.go` 包注释；所有导出标识符均有文档注释。
 
 ## Rust 约定
-- Rust 仅用于 SIMD 音频 DSP（`libs/dsp`）、轻量本地 ML 推理（`libs/dsp` 中基于 `tract` 的 Silero VAD、`libs/smartturn` 中基于 `tract`/`ort`/`candle` 的 SmartTurn）、跨宿主共享文本处理（`libs/text`）及可选原生协议桥接（`moq-rs`、`daily-core`）。
+- Rust 仅用于 SIMD 音频 DSP（`dsp/rust`）、轻量本地 ML 推理（`dsp/rust` 中的 Silero VAD、`smartturn/rust` 中的 SmartTurn）、跨宿主共享文本处理（`text/rust`）及可选原生协议桥接（`transports/moq/rust`、`transports/daily/rust`）。
 - Edition 2024；必须通过 `cargo fmt --check` 与 `cargo clippy --locked --all-targets -- -D warnings`；`unsafe` 仅限 FFI/WASM ABI 边界。
 
 ## 文档

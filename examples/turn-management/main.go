@@ -10,11 +10,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	dsp "github.com/greatacademy/pipego/libs/dsp/go"
-	"github.com/greatacademy/pipego/libs/frames"
-	"github.com/greatacademy/pipego/libs/pipeline"
-	smartturn "github.com/greatacademy/pipego/libs/smartturn/go"
-	"github.com/greatacademy/pipego/libs/turns"
+	"github.com/greatacademy/pipego/dsp"
+	"github.com/greatacademy/pipego/frames"
+	"github.com/greatacademy/pipego/pipeline"
+	"github.com/greatacademy/pipego/smartturn"
+	"github.com/greatacademy/pipego/turns"
 )
 
 type turnDemoStats struct {

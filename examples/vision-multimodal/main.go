@@ -6,8 +6,8 @@ import (
 	"encoding/base64"
 	"log/slog"
 
-	"github.com/greatacademy/pipego/libs/llm"
-	"github.com/greatacademy/pipego/libs/providers/openai"
+	"github.com/greatacademy/pipego/llm"
+	"github.com/greatacademy/pipego/providers/openai"
 )
 
 func buildVisionContext(prompt string, jpegBytes []byte) *llm.Context {

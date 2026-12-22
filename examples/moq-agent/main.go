@@ -1,5 +1,5 @@
 // Example moq-agent demonstrates an announcement-driven multi-session voice
-// agent server over Media over QUIC (MoQ) using libs/transports/moq with G.722
+// agent server over Media over QUIC (MoQ) using transports/moq with G.722
 // wideband audio and control-track framing (mirroring pipecat-examples/moq/agent-server).
 package main
 
@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/greatacademy/pipego/libs/audio"
-	"github.com/greatacademy/pipego/libs/frames"
-	"github.com/greatacademy/pipego/libs/pipeline"
-	"github.com/greatacademy/pipego/libs/transports/moq"
+	"github.com/greatacademy/pipego/audio"
+	"github.com/greatacademy/pipego/frames"
+	"github.com/greatacademy/pipego/pipeline"
+	"github.com/greatacademy/pipego/transports/moq"
 )
 
 // MoQSessionServer spawns an isolated PipeGo pipeline for each announced MoQ

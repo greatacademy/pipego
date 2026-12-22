@@ -6,7 +6,7 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/greatacademy/pipego/libs/llm"
+	"github.com/greatacademy/pipego/llm"
 )
 
 func formatExpressiveUtterance(raw string) string {

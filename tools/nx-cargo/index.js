@@ -2,24 +2,24 @@
 // [workspace] table) into an Nx project with standard targets. A workspace
 // names the Nx projects it uses outside Cargo in [workspace.metadata.nx]:
 //
-//   implicitDependencies = ["proto"]
+//   implicitDependencies = ["pipego-core"]
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 // Nx identifies files by workspace-relative paths with forward slashes on every
 // platform, so project roots are built with path.posix.
 const { basename, dirname } = require('node:path').posix;
 
-const KINDS = {
-  apps: 'app',
-  libs: 'lib',
-  tools: 'tool',
-  examples: 'example',
-};
-
 function kindOf(root) {
-  if (root.startsWith('libs/transports/')) return 'transport';
-  if (root.startsWith('libs/providers/')) return 'provider';
-  return KINDS[root.split('/')[0]] ?? 'other';
+  if (root.startsWith('cmd/')) return 'app';
+  if (root.startsWith('transports/')) return 'transport';
+  if (root.startsWith('providers/')) return 'provider';
+  if (root.startsWith('examples/')) return 'example';
+  if (root.startsWith('tools/')) return 'tool';
+  return 'lib';
+}
+
+function projectNameOf(root) {
+  return basename(root) === 'rust' ? `${basename(dirname(root))}-rust` : basename(root);
 }
 
 function run(command, root, extra = {}) {
@@ -58,7 +58,7 @@ const createNodesFn = async (configFiles, _options, context) =>
           {
             projects: {
               [root]: {
-                name: basename(root),
+                name: projectNameOf(root),
                 root,
                 projectType: kind === 'app' || kind === 'example' ? 'application' : 'library',
                 tags: [`type:${kind}`, 'lang:rust'],

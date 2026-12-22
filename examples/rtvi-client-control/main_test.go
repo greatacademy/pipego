@@ -8,8 +8,8 @@ import (
 
 	ws "github.com/coder/websocket"
 
-	"github.com/greatacademy/pipego/libs/frames"
-	"github.com/greatacademy/pipego/libs/pipeline"
+	"github.com/greatacademy/pipego/frames"
+	"github.com/greatacademy/pipego/pipeline"
 )
 
 func TestPTTGateAndRTVIClientControlExample(t *testing.T) {

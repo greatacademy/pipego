@@ -9,11 +9,11 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/greatacademy/pipego/libs/audio"
-	"github.com/greatacademy/pipego/libs/frames"
-	"github.com/greatacademy/pipego/libs/llm"
-	"github.com/greatacademy/pipego/libs/pipeline"
-	siptransport "github.com/greatacademy/pipego/libs/transports/sip"
+	"github.com/greatacademy/pipego/audio"
+	"github.com/greatacademy/pipego/frames"
+	"github.com/greatacademy/pipego/llm"
+	"github.com/greatacademy/pipego/pipeline"
+	siptransport "github.com/greatacademy/pipego/transports/sip"
 )
 
 type ivrRunSummary struct {

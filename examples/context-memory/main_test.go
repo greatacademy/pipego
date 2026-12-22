@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/greatacademy/pipego/libs/llm"
+	"github.com/greatacademy/pipego/llm"
 )
 
 func TestContextMemoryExample(t *testing.T) {

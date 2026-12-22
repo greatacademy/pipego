@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/greatacademy/pipego/libs/eval"
+	"github.com/greatacademy/pipego/eval"
 )
 
 func TestResilientAgentExample(t *testing.T) {

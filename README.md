@@ -9,6 +9,7 @@ An open-source, high-concurrency, low-latency Go framework and runtime for real-
 - [Architecture & Feasibility Blueprint](docs/architecture.md)
 - [Pipecat Feature & Test Parity](docs/pipecat-parity.md)
 - [LiveKit & LiveKit Agents Inspirations](docs/livekit-inspirations.md)
+- [Client Integration Guide](docs/client-integration.md)
 - [Agent & Contributor Guide](AGENTS.md)
 
 ## Quick Start (Development)
@@ -16,5 +17,5 @@ An open-source, high-concurrency, low-latency Go framework and runtime for real-
 ```bash
 mise install
 pnpm install
-pnpm nx run-many -t build test lint tidy-check
+pnpm nx run-many -t build test lint tidy-check buf-lint
 ```
