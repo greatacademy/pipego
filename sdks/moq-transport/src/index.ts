@@ -34,6 +34,51 @@ export interface RTVIMessage {
   type: string;
   id?: string;
   data?: unknown;
+  /** Optional monotonic sequence number used on MoQ append-log transcript tracks. */
+  seq?: number;
+  /** Optional publisher session epoch used to reset sequence watermarks on restart. */
+  epoch?: string;
+}
+
+/**
+ * Watermark tracking the highest delivered `(epoch, seq)` pair on a MoQ
+ * transcript append-log track (`transcript.json.z`) so replayed records on
+ * reconnect are ignored without dropping a restarted publisher's stream.
+ */
+export interface TranscriptWatermark {
+  epoch: string | null;
+  lastSeq: number;
+}
+
+/**
+ * Creates a fresh empty `TranscriptWatermark`.
+ */
+export function createTranscriptWatermark(): TranscriptWatermark {
+  return { epoch: null, lastSeq: -1 };
+}
+
+/**
+ * Returns `true` when `record` should be delivered and advances `watermark`.
+ * Returns `false` when `record.seq` is less than or equal to `watermark.lastSeq`
+ * within the same `epoch`. A new `epoch` resets `lastSeq` to `-1`.
+ */
+export function acceptTranscriptRecord(
+  watermark: TranscriptWatermark,
+  record: Pick<RTVIMessage, "seq" | "epoch">,
+): boolean {
+  if (typeof record.epoch === "string" && record.epoch.length > 0) {
+    if (watermark.epoch !== record.epoch) {
+      watermark.epoch = record.epoch;
+      watermark.lastSeq = -1;
+    }
+  }
+  if (typeof record.seq === "number" && Number.isFinite(record.seq)) {
+    if (record.seq <= watermark.lastSeq) {
+      return false;
+    }
+    watermark.lastSeq = record.seq;
+  }
+  return true;
 }
 
 export interface MoQStreamPair {
@@ -180,6 +225,7 @@ export class PipeGoMoQTransport {
   #objectID = 0n;
   #msgHandlers = new Set<(msg: RTVIMessage) => void>();
   #audioHandlers = new Set<(pcm: Uint8Array, sampleRate: number) => void>();
+  #watermark: TranscriptWatermark = createTranscriptWatermark();
 
   constructor(options: PipeGoMoQTransportOptions = {}) {
     this.#opts = {
@@ -305,6 +351,9 @@ export class PipeGoMoQTransport {
           if (obj.header.kind === TrackKind.Control) {
             try {
               const msg = JSON.parse(textDecoder.decode(obj.payload)) as RTVIMessage;
+              if (!acceptTranscriptRecord(this.#watermark, msg)) {
+                continue;
+              }
               for (const fn of this.#msgHandlers) {
                 fn(msg);
               }

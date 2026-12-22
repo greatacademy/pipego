@@ -27,6 +27,11 @@ pipego serve \
 
 ### Connect with `@pipecat-ai/client-js` + `@pipecat-ai/small-webrtc-transport`
 
+PipeGo's `libs/transports/webrtc` implements the complete SmallWebRTC DataChannel contract:
+- **In-band keep-alive**: responds to `"ping: <ts>"` with `"pong: <ts>"`
+- **Track status signalling**: decodes `signalling` `trackStatus` frames via `OnTrackStatus`
+- **Renegotiation & graceful teardown**: emits `signalling` `renegotiate` (`SendRenegotiate`) and `peerLeft` (`SendPeerLeft` on `Close`)
+
 ```ts
 import { PipecatClient } from "@pipecat-ai/client-js";
 import { SmallWebRTCTransport } from "@pipecat-ai/small-webrtc-transport";
@@ -53,7 +58,7 @@ For quick testing without a frontend bundler, open `http://localhost:7860/webrtc
 
 ---
 
-## 2. Direct RTVI WebSocket (`/ws`)
+## 2. Direct RTVI WebSocket (`/ws`) & `@pipecat-ai/websocket-transport`
 
 Any WebSocket client (browser `WebSocket`, Python, Go, Rust) can connect to `ws://localhost:7860/ws` and exchange RTVI JSON envelopes:
 
@@ -65,6 +70,26 @@ Any WebSocket client (browser `WebSocket`, Python, Go, Rust) can connect to `ws:
 // Server -> Client
 {"label": "rtvi-ai", "type": "bot-ready", "id": "1", "data": {"version": "1.1.0"}}
 {"label": "rtvi-ai", "type": "bot-llm-text", "data": {"text": "Hello! How can I help?"}}
+```
+
+For full binary audio + RTVI interoperability with the official `@pipecat-ai/websocket-transport` (`ProtobufFrameSerializer`), start PipeGo with `--ws-serializer protobuf` (or `websocket.NewProtobufSerializer`):
+
+```bash
+pipego serve --transport ws --ws-serializer protobuf --stt deepgram --llm openai --tts cartesia
+```
+
+```ts
+import { PipecatClient } from "@pipecat-ai/client-js";
+import { WebSocketTransport, ProtobufFrameSerializer } from "@pipecat-ai/websocket-transport";
+
+const client = new PipecatClient({
+  transport: new WebSocketTransport({
+    wsUrl: "ws://localhost:7860/ws",
+    serializer: new ProtobufFrameSerializer(),
+  }),
+  enableMic: true,
+});
+await client.connect();
 ```
 
 ---
@@ -91,9 +116,38 @@ For stress-testing `pipego serve` with hundreds of concurrent sessions, use `cli
 
 ---
 
-## 4. Browser MoQ (Media over QUIC) Plugin (`sdks/moq-transport`)
+## 4. MoQ (Media over QUIC) Integration (`@pipecat-ai/moq-transport` & `sdks/moq-transport`)
 
-For ultra-low-latency QUIC/WebTransport deployments backed by `libs/transports/moq`, PipeGo provides a zero-dependency TypeScript transport plugin (`@pipego/moq-transport` under `sdks/moq-transport/`) that implements PipeGo's MoQ binary wire framing (`27`-byte big-endian header + namespace/track/payload) and RTVI control-track bridge:
+PipeGo's `libs/transports/moq` supports **two** MoQ transport modes:
+
+### 4.1 Standard MoQ-Lite / Hang (`moq.NewNativeTransport`) — Official `@pipecat-ai/moq-transport`
+
+`moq.NewNativeTransport` loads the Rust `moq-net` + `hang` + `moq-tokio` shared library (`libs/transports/moq/rust`, zero CGO via `ebitengine/purego`), connecting to standard MoQ relays (`https://`, `moqt://`, `wss://`) and publishing:
+- `catalog.json` (`hang::Catalog`) declaring `audio/data` (`opus`, 48 kHz) and `transcript.json.z` (`mode: "stream"`)
+- `hang::container::Frame` timestamped Opus audio on `audio/data` with a 25-second producer lookahead cap (safely below the 30-second browser audio-buffer ceiling)
+- `seq` + `epoch` deduplicated RTVI messages on `transcript.json.z` (`TranscriptWatermark`)
+
+Build the Rust bridge once (`cd libs/transports/moq/rust && cargo build --release`) and connect directly with the official `@pipecat-ai/moq-transport` browser SDK:
+
+```ts
+import { PipecatClient } from "@pipecat-ai/client-js";
+import { MoqTransport } from "@pipecat-ai/moq-transport";
+
+const client = new PipecatClient({
+  transport: new MoqTransport({
+    relayUrl: "https://relay.example.com/anon",
+    namespace: "pipego",
+    botId: "bot",
+    clientId: "client",
+  }),
+  enableMic: true,
+});
+await client.connect();
+```
+
+### 4.2 Direct Stream Framing (`moq.NewTransport`) — Zero-Dep `@pipego/moq-transport`
+
+For lightweight direct WebTransport stream deployments without an external MoQ relay, PipeGo also provides the zero-dependency TypeScript plugin `@pipego/moq-transport` (`sdks/moq-transport/`) matching `moq.EncodeObject` / `moq.DecodeObject` and `acceptTranscriptRecord` deduplication:
 
 ```ts
 import { PipeGoMoQTransport } from "@pipego/moq-transport";

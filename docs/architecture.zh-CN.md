@@ -39,7 +39,7 @@
 | **主语言** | **Go 1.27** | `iter.Seq`、`log/slog`、`testing/synctest`、`testing.B.Loop`、现代 `net/http` 路由 |
 | **原生计算 / DSP** | **Rust（Edition 2024）** + **纯 Go ONNX** | SIMD 音频 DSP、8kHz + 16kHz Silero VAD v5、Whisper Log-Mel、QDQ ONNX SmartTurn v3.2 |
 | **WASM 运行时** | **`wazero`**（纯 Go） | 零 CGO 执行内嵌 Rust WASM 模块，支持 SIMD128 |
-| **动态 FFI（可选）** | **`ebitengine/purego`** | 零 CGO 动态加载 `libopus`（48kHz Opus）与 `libpipego_smartturn`（`ort` 原生加速） |
+| **动态 FFI（可选）** | **`ebitengine/purego`** | 零 CGO 动态加载 `libopus`（48kHz Opus）、`libpipego_smartturn`（`ort` 原生加速）与 `libpipego_moq`（`moq-net` + `hang` + `moq-tokio`） |
 | **WebRTC / SRTP** | **Pion WebRTC v4** + **`pion/srtp/v3`** | 纯 Go WebRTC（Opus/G.722/PCMA/PCMU + VP8 视频 + Trickle ICE）与 SDES SRTP 加密 |
 | **LiveKit / SIP / Daily / MoQ / WhatsApp / 数字人** | **`livekit/server-sdk-go/v2`**、**`emiago/sipgo`**、**`pion/rtp`**、Daily、MoQ、Meta Graph、Tavus/HeyGen/LemonSlice | 原生 Go 实时音视频房间、SIP/SRTP Digest 鉴权电话、QUIC 媒体流、WhatsApp 语音通话与实时口型同步数字人 |
 | **WebSocket** | **`coder/websocket`** | 原生 `context.Context` 支持与 8 家云电话序列化器（Twilio、Telnyx、Plivo、Vonage、Genesys、Exotel、Jambonz、Amazon Connect） |
@@ -60,6 +60,7 @@ Go 掌控全部并发编排、网络传输、对话流与云端 I/O；Rust 与�
 | **`libs/dsp`** | 加窗 Sinc 重采样、RNNoise 降噪（含非 48kHz 自动重采样）、Silero VAD v5（原生 8kHz + 16kHz WASM + 任意采样率重采样） | `rubato`、`nnnoiseless`、`prost`、`silero_vad.onnx`（~2.2 MB） | 内嵌 WASM（`//go:embed`）经 `wazero` 运行 + 原生 8kHz ONNX 分支（`CGO_ENABLED=0`） |
 | **`libs/text`** | 流式分句（缩写、小数、中英文标点）、Markdown 清洗、表达标签解析与 13 种 TTS 口语化文本转换 | `serde`、`serde_json` | 内嵌 WASM 经 `wazero` 运行 + 纯 Go 口语化转换链 |
 | **`libs/smartturn`** | Whisper 80-bin Slaney Log-Mel 频谱提取、8 秒滑窗缓冲、SmartTurn v3.2 轮次结束预测及远程 HTTP 分析器 | `rustfft`、`smart-turn-v3.2-cpu.onnx`（~8.3 MB） | 纯 Go QDQ ONNX 神经网络推理引擎（全平台 `CGO_ENABLED=0`）+ 可选 `ort`/`purego` 原生加速 |
+| **`libs/transports/moq/rust`** | 标准 MoQ-Lite / IETF MoQ + Hang 协议桥接（`catalog.json`、`audio/data`、`transcript.json.z` `Mode::Stream`、`seq`/`epoch` 去重水位线），直连官方 `@pipecat-ai/moq-transport` | `moq-net`、`hang`、`moq-tokio`、`tokio` | 零 CGO `ebitengine/purego` 动态库（`libpipego_moq.{dylib,so}`），由 `moq.NewNativeTransport` 加载 |
 
 ---
 
@@ -97,13 +98,13 @@ pipego/
 │   ├── otel/                       # [Go] OpenTelemetry API-only 延迟/TTFB/打断观测器
 │   ├── eval/                       # [Go] YAML 场景、LLM 裁判、自主 Persona 多轮仿真、音频注入评测与 EventMatcher
 │   ├── transports/                 # 独立传输层 Go 模块
-│   │   ├── websocket/              # coder/websocket + RTVI/JSON + 8 家电话序列化器
-│   │   ├── webrtc/                 # Pion WebRTC v4（Opus/G.722/PCMA/PCMU + 视频轨 + RequestHandler Trickle ICE + 调试面板）
+│   │   ├── websocket/              # coder/websocket + RTVI/JSON + Pipecat Protobuf + 8 家电话序列化器
+│   │   ├── webrtc/                 # Pion WebRTC v4（Opus/G.722/PCMA/PCMU + 视频轨 + Trickle ICE + DataChannel ping/trackStatus/peerLeft + 调试面板）
 │   │   ├── livekit/                # LiveKit Go SDK v2（宽带音频、视频轨、实时节拍输出）
 │   │   ├── sip/                    # sipgo + pion/rtp + pion/srtp/v3（G.722/PCMA/PCMU、SDES SRTP、Digest REGISTER、外呼 INVITE、RFC2833）
 │   │   ├── local/                  # 内存流 + 零 CGO 系统麦克风/扬声器实时会话
 │   │   ├── daily/                  # Daily.co REST 房间/令牌客户端与实时音视频传输层
-│   │   ├── moq/                    # Media over QUIC（MoQ）轨道对象分帧与流式传输层
+│   │   ├── moq/                    # MoQ 流式对象封装 + 标准 MoQ-Lite / Hang Rust 桥接（`moq-net` + `hang`，经由 `purego`）
 │   │   ├── whatsapp/               # Meta WhatsApp Business Calling Webhook、HMAC 验签、Graph API 与 WebRTC 桥接
 │   │   └── avatar/                 # 实时口型同步数字人处理器（Tavus、HeyGen、LemonSlice）
 │   └── providers/                  # 独立 AI 服务商 Go 模块

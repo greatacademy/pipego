@@ -39,7 +39,7 @@
 | **Primary Language** | **Go 1.27** | `iter.Seq`, `log/slog`, `testing/synctest`, `testing.B.Loop`, modern `net/http` routing |
 | **Native Compute / DSP** | **Rust (Edition 2024)** + **Pure-Go ONNX** | SIMD audio DSP, 8kHz + 16kHz Silero VAD v5, Whisper Log-Mel, QDQ ONNX SmartTurn v3.2 |
 | **WASM Runtime** | **`wazero`** (pure Go) | Zero-CGO execution of embedded Rust WASM modules with SIMD128 support |
-| **Dynamic FFI (Optional)** | **`ebitengine/purego`** | Zero-CGO loading of `libopus` (48kHz Opus) and `libpipego_smartturn` (`ort` ONNX Runtime) |
+| **Dynamic FFI (Optional)** | **`ebitengine/purego`** | Zero-CGO loading of `libopus` (48kHz Opus), `libpipego_smartturn` (`ort` ONNX Runtime), and `libpipego_moq` (`moq-net` + `hang` + `moq-tokio`) |
 | **WebRTC / SRTP** | **Pion WebRTC v4** + **`pion/srtp/v3`** | Pure Go WebRTC (Opus/G.722/PCMA/PCMU + VP8 video + Trickle ICE) and SDES SRTP |
 | **LiveKit / SIP / Daily / MoQ / WhatsApp / Avatars** | **`livekit/server-sdk-go/v2`**, **`emiago/sipgo`**, **`pion/rtp`**, Daily, MoQ, Meta Graph, Tavus/HeyGen/LemonSlice | Native Go real-time rooms, SIP/SRTP Digest Auth telephony, QUIC media objects, WhatsApp Business Calling, and lip-synced video avatars |
 | **WebSocket** | **`coder/websocket`** | First-class `context.Context` and 8 telephony serializers (Twilio, Telnyx, Plivo, Vonage, Genesys, Exotel, Jambonz, Amazon Connect) |
@@ -60,6 +60,7 @@ Go owns all concurrency, networking, pipeline orchestration, flows, transports, 
 | **`libs/dsp`** | Windowed-sinc resampling, RNNoise denoising (with automatic rate conversion), Silero VAD v5 (native 8kHz + 16kHz WASM + arbitrary-rate resampling) | `rubato`, `nnnoiseless`, `prost`, `silero_vad.onnx` (~2.2 MB) | Embedded WASM (`//go:embed`) via `wazero` + native 8kHz ONNX runner (`CGO_ENABLED=0`) |
 | **`libs/text`** | Streaming sentence segmentation (abbreviations, decimals, CJK), Markdown stripping, expressive tag parsing, and 13 spoken TTS text transforms | `serde`, `serde_json` | Embedded WASM via `wazero` + pure-Go spoken text transform pipeline |
 | **`libs/smartturn`** | Whisper 80-bin Slaney Log-Mel spectrogram extraction, 8-second sliding audio buffer, SmartTurn v3.2 end-of-turn neural prediction, and remote HTTP analyzer | `rustfft`, `smart-turn-v3.2-cpu.onnx` (~8.3 MB) | Pure-Go QDQ ONNX engine (`CGO_ENABLED=0`, all OS/arch) + optional `ort`/`purego` native `cdylib` acceleration |
+| **`libs/transports/moq/rust`** | Standard MoQ-Lite / IETF MoQ + Hang protocol bridge (`catalog.json`, `audio/data`, `transcript.json.z` `Mode::Stream`, `seq`/`epoch` watermark) for direct `@pipecat-ai/moq-transport` interoperability | `moq-net`, `hang`, `moq-tokio`, `tokio` | Zero-CGO `ebitengine/purego` `cdylib` (`libpipego_moq.{dylib,so}`) loaded by `moq.NewNativeTransport` |
 
 ---
 
@@ -97,13 +98,13 @@ pipego/
 │   ├── otel/                       # [Go] OpenTelemetry API-only latency/TTFB/interruption observer
 │   ├── eval/                       # [Go] YAML scenarios, LLM Judge, Autonomous Persona RunSimulation, RunAudioScenario, EventMatcher
 │   ├── transports/                 # Independent transport Go modules
-│   │   ├── websocket/              # coder/websocket + RTVI/JSON + 8 telephony serializers
-│   │   ├── webrtc/                 # Pion WebRTC v4 (Opus/G.722/PCMA/PCMU + Video + RequestHandler Trickle ICE + Debug UI)
+│   │   ├── websocket/              # coder/websocket + RTVI/JSON + Pipecat Protobuf + 8 telephony serializers
+│   │   ├── webrtc/                 # Pion WebRTC v4 (Opus/G.722/PCMA/PCMU + Video + Trickle ICE + DataChannel ping/trackStatus/peerLeft + Debug UI)
 │   │   ├── livekit/                # LiveKit Go SDK v2 (wideband audio, video tracks, paced output)
 │   │   ├── sip/                    # sipgo + pion/rtp + pion/srtp/v3 (G.722/PCMA/PCMU, SDES SRTP, Digest REGISTER, Outbound INVITE, RFC2833)
 │   │   ├── local/                  # In-memory stream + zero-CGO live microphone/speaker SystemAudioSession
 │   │   ├── daily/                  # Daily.co REST room/token client + real-time audio/video/app-message transport
-│   │   ├── moq/                    # Media over QUIC (MoQ) object track framing & paced stream transport
+│   │   ├── moq/                    # MoQ stream framing + standard MoQ-Lite / Hang Rust bridge (`moq-net` + `hang` via `purego`)
 │   │   ├── whatsapp/               # Meta WhatsApp Business Calling webhook, HMAC verification, Graph API & WebRTC bridge
 │   │   └── avatar/                 # Real-time lip-synced video avatar processors (Tavus, HeyGen, LemonSlice)
 │   └── providers/                  # Independent AI provider Go modules

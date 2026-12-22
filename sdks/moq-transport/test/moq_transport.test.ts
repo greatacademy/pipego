@@ -5,6 +5,8 @@ import {
   MoQStreamDecoder,
   PipeGoMoQTransport,
   TrackKind,
+  acceptTranscriptRecord,
+  createTranscriptWatermark,
   encodeMoQObject,
 } from "../src/index.ts";
 
@@ -85,4 +87,16 @@ test("PipeGoMoQTransport exchanges RTVI control and audio frames over bidirectio
 
   await transport.disconnect();
   assert.equal(transport.state, "disconnected");
+});
+
+test("acceptTranscriptRecord deduplicates replayed seqs and resets on epoch change", () => {
+  const wm = createTranscriptWatermark();
+  assert.equal(acceptTranscriptRecord(wm, { seq: 1, epoch: "e1" }), true);
+  assert.equal(acceptTranscriptRecord(wm, { seq: 1, epoch: "e1" }), false);
+  assert.equal(acceptTranscriptRecord(wm, { seq: 0, epoch: "e1" }), false);
+  assert.equal(acceptTranscriptRecord(wm, { seq: 2, epoch: "e1" }), true);
+  // New publisher epoch resets sequence floor.
+  assert.equal(acceptTranscriptRecord(wm, { seq: 1, epoch: "e2" }), true);
+  // Messages without seq pass through unconditionally.
+  assert.equal(acceptTranscriptRecord(wm, {}), true);
 });
