@@ -48,7 +48,7 @@
 
 ## 可运行示例索引（`examples/*`）
 
-PipeGo 摒弃了厂商排列组合式的重复脚本，提供 **15 个独立 Go 模块示例**，覆盖 Pipecat 所有独立能力域及 LiveKit 借鉴的生产级可靠性模式，且全部支持离线 `go test -race ./...` 验证：
+PipeGo 摒弃了厂商排列组合式的重复脚本，提供 **19 个独立 Go 模块示例**，覆盖 Pipecat 与 `pipecat-examples` 所有独立后端能力域及 LiveKit 借鉴的生产级可靠性模式，且全部支持离线 `go test -race ./...` 验证：
 
 | PipeGo 示例 | 对应 Pipecat / LiveKit 主题 | 演示核心能力 |
 | :--- | :--- | :--- |
@@ -67,3 +67,7 @@ PipeGo 摒弃了厂商排列组合式的重复脚本，提供 **15 个独立 Go 
 | `examples/multi-worker` | `multi-worker/` | 进程内多 Worker 协同与流式 Job RPC |
 | `examples/distributed-workers` | `multi-worker/`（`parallel-debate`、`distributed-handoff`） | `CallJobGroup` 并行辩论、单调 `AttemptFence`、HMAC `JobTokenIssuer`、最空闲节点选择、有界 Protobuf 总线 |
 | `examples/resilient-agent` | LiveKit 借鉴生产级组合实战 | `FallbackProcessor`、`GuardrailProcessor`、`SentenceStreamPacer`、`FillerScheduler`、`BackgroundAudioPlayer`、PII 脱敏 `SessionReport` |
+| `examples/ivr-navigation` | `pipecat-examples/ivr-navigation` | 自动穿越企业电话 IVR 菜单（`llm.IVRNavigator`）、`audio.DTMFAggregator`、自适应 VAD `stop_secs`、SIP G.722 |
+| `examples/s3-recording` | `pipecat-examples/audio-recording-s3-multipart-upload` | 落盘流式双声道录音（`DiskStreamRecorder`）+ 零 SDK AWS SigV4 `S3Storage` 上传 |
+| `examples/moq-agent` | `pipecat-examples/moq/agent-server` | 公告驱动的多会话 Media over QUIC（`moq.Transport`）语音 Agent 服务端 |
+| `examples/rtvi-client-control` | `pipecat-examples/{client-function-calling,push-to-talk}` | RTVI 双向客户端工具回调 + 按键说话（`PTTGateProcessor`）WebSocket 控制流 |

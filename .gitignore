@@ -24,6 +24,10 @@ dist/
 /examples/observability-audio/observability-audio
 /examples/transports-showcase/transports-showcase
 /examples/distributed-workers/distributed-workers
+/examples/ivr-navigation/ivr-navigation
+/examples/s3-recording/s3-recording
+/examples/moq-agent/moq-agent
+/examples/rtvi-client-control/rtvi-client-control
 target/
 *.test
 *.out

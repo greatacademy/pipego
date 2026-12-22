@@ -48,7 +48,7 @@ Status legend:
 
 ## Runnable Examples Catalog (`examples/*`)
 
-Rather than duplicating provider permutations, PipeGo ships **15 standalone Go module examples** covering every distinct Pipecat capability domain plus LiveKit-inspired production reliability patterns, all runnable and verifiable offline via `go test -race ./...`:
+Rather than duplicating provider permutations, PipeGo ships **19 standalone Go module examples** covering every distinct Pipecat / `pipecat-examples` backend domain plus LiveKit-inspired production reliability patterns, all runnable and verifiable offline via `go test -race ./...`:
 
 | PipeGo Example | Pipecat / LiveKit Domain | Capabilities Demonstrated |
 | :--- | :--- | :--- |
@@ -67,3 +67,7 @@ Rather than duplicating provider permutations, PipeGo ships **15 standalone Go m
 | `examples/multi-worker` | `multi-worker/` | Local cooperating workers & streaming Job RPC |
 | `examples/distributed-workers` | `multi-worker/` (`parallel-debate`, `distributed-handoff`) | `CallJobGroup` fan-out, monotonic `AttemptFence`, HMAC `JobTokenIssuer`, least-loaded selection, bounded Protobuf bus |
 | `examples/resilient-agent` | LiveKit & LiveKit Agents production stack | `FallbackProcessor`, `GuardrailProcessor`, `SentenceStreamPacer`, `FillerScheduler`, `BackgroundAudioPlayer`, PII-redacted `SessionReport` |
+| `examples/ivr-navigation` | `pipecat-examples/ivr-navigation` | Automated phone-tree traversal (`llm.IVRNavigator`), `audio.DTMFAggregator`, adaptive VAD `stop_secs`, SIP G.722 |
+| `examples/s3-recording` | `pipecat-examples/audio-recording-s3-multipart-upload` | Disk-backed stereo `DiskStreamRecorder` + zero-SDK AWS SigV4 `S3Storage` WAV upload |
+| `examples/moq-agent` | `pipecat-examples/moq/agent-server` | Announcement-driven multi-session Media over QUIC (`moq.Transport`) voice agent server |
+| `examples/rtvi-client-control` | `pipecat-examples/{client-function-calling,push-to-talk}` | RTVI bidirectional client tool callbacks + Push-to-Talk (`PTTGateProcessor`) over WebSocket |

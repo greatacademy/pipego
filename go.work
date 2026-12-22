@@ -7,11 +7,15 @@ use (
 	./examples/expressive-tts
 	./examples/flows-bot
 	./examples/function-calling
+	./examples/ivr-navigation
 	./examples/mcp-tools
+	./examples/moq-agent
 	./examples/multi-worker
 	./examples/observability-audio
 	./examples/realtime-voice
 	./examples/resilient-agent
+	./examples/rtvi-client-control
+	./examples/s3-recording
 	./examples/telephony-twilio
 	./examples/transports-showcase
 	./examples/turn-management
