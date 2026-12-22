@@ -4,14 +4,35 @@ on:
   push:
     tags:
       - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build and publish (e.g. v0.1.0)'
+        required: true
+        type: string
 
 permissions:
   contents: write
   packages: write
 
 jobs:
+  resolve-tag:
+    name: Resolve Release Tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.set.outputs.tag }}
+    steps:
+      - id: set
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
   build-cli:
     name: Build CLI (${{ matrix.goos }}/${{ matrix.goarch }})
+    needs: [resolve-tag]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -39,15 +60,17 @@ jobs:
             archive: zip
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve-tag.outputs.tag }}
       - uses: jdx/mise-action@v2
       - name: Build zero-CGO pipego CLI
         env:
           CGO_ENABLED: "0"
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
+          VERSION: ${{ needs.resolve-tag.outputs.tag }}
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME}"
           COMMIT="$(git rev-parse --short=12 HEAD)"
           BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           STAGE="dist/pipego_${VERSION}_${GOOS}_${GOARCH}"
@@ -72,6 +95,7 @@ jobs:
 
   build-rust-libs:
     name: Build Native Rust Bridges (${{ matrix.os_label }})
+    needs: [resolve-tag]
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -88,11 +112,14 @@ jobs:
             lib_ext: dylib
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve-tag.outputs.tag }}
       - uses: dtolnay/rust-toolchain@stable
       - name: Build native cdylib bridges (smartturn, moq, daily)
+        env:
+          VERSION: ${{ needs.resolve-tag.outputs.tag }}
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME}"
           STAGE="dist/pipego-native-libs_${VERSION}_${{ matrix.os_label }}"
           mkdir -p "${STAGE}" artifacts
           cargo build --manifest-path smartturn/rust/Cargo.toml --release --locked
@@ -111,18 +138,21 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release
-    needs: [build-cli, build-rust-libs]
+    needs: [resolve-tag, build-cli, build-rust-libs]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve-tag.outputs.tag }}
       - uses: actions/download-artifact@v4
         with:
           path: release-artifacts
           merge-multiple: true
       - name: Generate SHA-256 checksums and extract release notes
+        env:
+          VERSION: ${{ needs.resolve-tag.outputs.tag }}
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME}"
           (cd release-artifacts && sha256sum * > checksums.txt)
           awk -v ver="## [${VERSION}]" '
             index($0, ver) == 1 { flag=1; next }
@@ -135,9 +165,9 @@ jobs:
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.resolve-tag.outputs.tag }}
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME}"
           if gh release view "${VERSION}" >/dev/null 2>&1; then
             gh release upload "${VERSION}" release-artifacts/* --clobber
             gh release edit "${VERSION}" --notes-file release-notes.md

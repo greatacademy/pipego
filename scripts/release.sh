@@ -258,13 +258,18 @@ cmd_push() {
   validate_version "$ver"
   cmd_verify "$ver"
 
-  local tags=()
-  while IFS= read -r tag; do
-    tags+=("$tag")
-  done < <(tags_for_version "$ver")
+  local sub_tags=()
+  for mod in "${PUBLISHABLE_SUBMODULES[@]}"; do
+    sub_tags+=("${mod}/${ver}")
+  done
 
-  echo "=== Pushing main and ${#tags[@]} tags to origin ==="
-  git push origin main "${tags[@]}"
+  echo "=== Pushing main and ${#sub_tags[@]} submodule tags to origin ==="
+  git push origin main "${sub_tags[@]}"
+
+  # GitHub Actions ignores push events containing >3 tags, so push the root
+  # version tag in its own single-tag push to reliably trigger release.yml.
+  echo "=== Pushing root release tag ${ver} to trigger GitHub Release workflow ==="
+  git push origin "${ver}"
 }
 
 [[ $# -eq 2 ]] || usage
