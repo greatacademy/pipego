@@ -1,0 +1,18 @@
+{
+  "name": "@pipego/moq-transport",
+  "version": "0.1.0",
+  "description": "Zero-dependency Media over QUIC (MoQ / WebTransport) transport plugin for PipeGo & Pipecat RTVI clients",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "BSD-2-Clause"
+}
