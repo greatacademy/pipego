@@ -62,3 +62,62 @@ func TestBackgroundAudioPlayerEqualPowerFadeAndFastPath(t *testing.T) {
 		t.Fatalf("expected 0 after fade-out completes, got %d", tail)
 	}
 }
+
+// Ported edge cases from livekit-agents voice/background_audio.py tests.
+func TestBackgroundAudioPlayerEdgeCases(t *testing.T) {
+	t.Run("non-looping clip terminates cleanly and StopAmbient preserves thinking clip", func(t *testing.T) {
+		ambient := audio.ClipConfig{
+			PCM:        makeConstPCM16(160, 4000),
+			Volume:     1.0,
+			FadeIn:     0,
+			FadeOut:    5 * time.Millisecond, // 80 samples
+			Loop:       true,
+			SampleRate: 16000,
+		}
+		think := audio.ClipConfig{
+			PCM:        makeConstPCM16(40, 6000),
+			Volume:     1.0,
+			Loop:       false, // plays once then stops
+			SampleRate: 16000,
+		}
+		player := audio.NewBackgroundAudioPlayer(16000, &ambient, &think)
+		player.SetThinking(true)
+
+		// First 80 samples: first 40 have ambient(4000)+think(6000)=10000, next 40 have ambient(4000) only.
+		out := player.Mix(make([]byte, 80*2))
+		s0 := int16(binary.LittleEndian.Uint16(out[0:2]))
+		s50 := int16(binary.LittleEndian.Uint16(out[50*2 : 51*2]))
+		if s0 != 10000 || s50 != 4000 {
+			t.Fatalf("non-looping clip mix: s0=%d s50=%d, want 10000 and 4000", s0, s50)
+		}
+
+		// StopAmbient fades ambient out to silence cleanly.
+		player.StopAmbient()
+		outFade := player.Mix(make([]byte, 120*2))
+		tail := int16(binary.LittleEndian.Uint16(outFade[110*2 : 111*2]))
+		if tail != 0 {
+			t.Fatalf("expected 0 after StopAmbient fade-out, got %d", tail)
+		}
+	})
+
+	t.Run("int16 saturation clamping prevents wraparound distortion", func(t *testing.T) {
+		ambient := audio.ClipConfig{
+			PCM:        makeConstPCM16(16, 25000),
+			Volume:     1.0,
+			Loop:       true,
+			SampleRate: 16000,
+		}
+		player := audio.NewBackgroundAudioPlayer(16000, &ambient, nil)
+		loudFG := makeConstPCM16(16, 25000)
+		mixed := player.Mix(loudFG)
+		got := int16(binary.LittleEndian.Uint16(mixed[0:2]))
+		if got != math.MaxInt16 {
+			t.Fatalf("expected saturated MaxInt16 (%d), got %d", math.MaxInt16, got)
+		}
+
+		// Empty input handled safely.
+		if empty := player.Mix(nil); len(empty) != 0 {
+			t.Fatalf("expected empty output for nil input")
+		}
+	})
+}

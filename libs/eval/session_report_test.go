@@ -66,3 +66,51 @@ func TestSessionReportRedactionAndFluentAssertions(t *testing.T) {
 		t.Fatalf("PII leaked into SessionReport JSON: %s", buf.String())
 	}
 }
+
+// Ported edge cases from livekit-agents tests/test_session_options_report.py and run_result assertions.
+func TestSessionReportNestedPIIRedactionAndAssertionErrors(t *testing.T) {
+	opts := eval.DefaultRecordingOptions()
+	opts.Redaction = true
+	builder := eval.NewSessionReportBuilder("sess-pii", opts)
+
+	// Feed nested tool args (map + slice) containing SSN, card, email, phone, plus an ErrorFrame.
+	nestedArgs := map[string]any{
+		"profile": map[string]any{
+			"ssn":   "123-45-6789",
+			"email": "bob@corp.org",
+		},
+		"payments": []any{"card 4532-1111-2222-3333", "phone (212) 555-0199"},
+	}
+	builder.OnPushFrame(pipeline.FrameEvent{
+		Frame: frames.NewFunctionCallInProgressFrame("verify_user", "c9", nestedArgs),
+	})
+	builder.OnPushFrame(pipeline.FrameEvent{
+		Frame: frames.NewErrorFrame("failed for bob@corp.org", nil, false),
+	})
+
+	report := builder.Build()
+	var buf bytes.Buffer
+	if err := report.WriteJSON(&buf); err != nil {
+		t.Fatalf("WriteJSON: %v", err)
+	}
+	raw := buf.String()
+	for _, secret := range []string{"123-45-6789", "bob@corp.org", "4532-1111-2222-3333", "555-0199"} {
+		if strings.Contains(raw, secret) {
+			t.Fatalf("nested PII %q leaked into report JSON: %s", secret, raw)
+		}
+	}
+
+	// Fluent ExpectEvents error paths.
+	if err := eval.ExpectEvents(report.Events).NextMessage("user", "x").Err(); err == nil {
+		t.Fatalf("expected NextMessage mismatch on tool_call event")
+	}
+	if err := eval.ExpectEvents(report.Events).NextToolCall("wrong_tool").Err(); err == nil {
+		t.Fatalf("expected NextToolCall mismatch")
+	}
+	if err := eval.ExpectEvents(report.Events).NextToolCall("verify_user").NoMoreEvents().Err(); err == nil {
+		t.Fatalf("expected NoMoreEvents to fail while error event remains")
+	}
+	if err := eval.ExpectEvents(nil).NextToolResult("any").Err(); err == nil {
+		t.Fatalf("expected premature EOF error on empty timeline")
+	}
+}

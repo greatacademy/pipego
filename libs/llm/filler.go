@@ -56,6 +56,16 @@ func NewFillerScheduler(cfg FillerConfig) *FillerScheduler {
 	return fs
 }
 
+// Stop cancels any active dwell timer and stops the underlying processor.
+func (fs *FillerScheduler) Stop(ctx context.Context) error {
+	fs.mu.Lock()
+	clear(fs.inFlight)
+	fs.stopTimerLocked()
+	fs.stepsEmitted = 0
+	fs.mu.Unlock()
+	return fs.BaseProcessor.Stop(ctx)
+}
+
 // ResetDwell aborts the current idle dwell timer and restarts it once idle,
 // allowing long-running tools to signal active progress without colliding with fillers.
 func (fs *FillerScheduler) ResetDwell() {

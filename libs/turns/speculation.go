@@ -64,7 +64,10 @@ func (g *SpeculationGate) TryBeginSpeculation(now time.Time) bool {
 	if g.maxRetries > 0 && g.retries >= g.maxRetries {
 		return false
 	}
-	if g.maxSpeechDuration > 0 && !g.turnStartedAt.IsZero() && now.Sub(g.turnStartedAt) > g.maxSpeechDuration {
+	if g.turnStartedAt.IsZero() {
+		g.turnStartedAt = now
+	}
+	if g.maxSpeechDuration > 0 && now.Sub(g.turnStartedAt) > g.maxSpeechDuration {
 		return false
 	}
 	g.retries++

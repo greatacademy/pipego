@@ -53,6 +53,46 @@ type GuardrailDecision struct {
 	ToolCalls    map[string]map[string]any
 }
 
+// CombineGuardrailDecisions merges multiple guardrail decisions using LiveKit
+// Agents' precedence rules: the first Block wins immediately; otherwise Steer
+// decisions join their non-empty Instructions and merge ToolCalls keeping the
+// first conflicting tool arguments.
+func CombineGuardrailDecisions(decisions ...GuardrailDecision) GuardrailDecision {
+	var (
+		hasSteer     bool
+		instructions []string
+		toolCalls    map[string]map[string]any
+	)
+	for _, d := range decisions {
+		switch d.Action {
+		case GuardrailBlock:
+			return d
+		case GuardrailSteer:
+			hasSteer = true
+			if s := strings.TrimSpace(d.Instructions); s != "" {
+				instructions = append(instructions, s)
+			}
+			for name, args := range d.ToolCalls {
+				if toolCalls == nil {
+					toolCalls = make(map[string]map[string]any)
+				}
+				if _, exists := toolCalls[name]; !exists {
+					toolCalls[name] = args
+				}
+			}
+		case GuardrailAllow, "":
+		}
+	}
+	if hasSteer {
+		return GuardrailDecision{
+			Action:       GuardrailSteer,
+			Instructions: strings.Join(instructions, "\n"),
+			ToolCalls:    toolCalls,
+		}
+	}
+	return GuardrailDecision{Action: GuardrailAllow}
+}
+
 // GuardrailFunc inspects text at hook and returns a GuardrailDecision.
 type GuardrailFunc func(ctx context.Context, hook GuardrailHook, text string) (GuardrailDecision, error)
 
