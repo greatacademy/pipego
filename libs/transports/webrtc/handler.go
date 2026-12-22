@@ -16,12 +16,22 @@ import (
 type SessionHandler func(ctx context.Context, pcID string, tr *Transport)
 
 // OfferRequest is the JSON request body sent to POST /api/offer (compatible with Pipecat's SmallWebRTC).
+// Both snake_case (request_data) and camelCase (requestData) are accepted for @pipecat-ai/small-webrtc-transport interop.
 type OfferRequest struct {
-	PCID        string         `json:"pc_id,omitempty"`
-	SDP         string         `json:"sdp"`
-	Type        webrtc.SDPType `json:"type"`
-	RestartPC   bool           `json:"restart_pc,omitempty"`
-	RequestData map[string]any `json:"request_data,omitempty"`
+	PCID             string         `json:"pc_id,omitempty"`
+	SDP              string         `json:"sdp"`
+	Type             webrtc.SDPType `json:"type"`
+	RestartPC        bool           `json:"restart_pc,omitempty"`
+	RequestData      map[string]any `json:"request_data,omitempty"`
+	RequestDataCamel map[string]any `json:"requestData,omitempty"`
+}
+
+// EffectiveRequestData returns RequestData, falling back to camelCase RequestDataCamel.
+func (r OfferRequest) EffectiveRequestData() map[string]any {
+	if len(r.RequestData) > 0 {
+		return r.RequestData
+	}
+	return r.RequestDataCamel
 }
 
 // OfferResponse is the JSON response returned from POST /api/offer.
@@ -32,10 +42,13 @@ type OfferResponse struct {
 }
 
 // PatchCandidate is a single Trickle ICE candidate inside a PATCH /api/offer payload.
+// Accepts both snake_case (sdp_mid, sdp_mline_index) and camelCase (sdpMid, sdpMLineIndex).
 type PatchCandidate struct {
-	Candidate     string  `json:"candidate"`
-	SDPMid        *string `json:"sdp_mid,omitempty"`
-	SDPMLineIndex *uint16 `json:"sdp_mline_index,omitempty"`
+	Candidate          string  `json:"candidate"`
+	SDPMid             *string `json:"sdp_mid,omitempty"`
+	SDPMidCamel        *string `json:"sdpMid,omitempty"`
+	SDPMLineIndex      *uint16 `json:"sdp_mline_index,omitempty"`
+	SDPMLineIndexCamel *uint16 `json:"sdpMLineIndex,omitempty"`
 }
 
 // PatchRequest is the JSON body sent to PATCH /api/offer for Trickle ICE negotiation.
@@ -178,10 +191,18 @@ func (h *RequestHandler) HandlePatch(req PatchRequest) error {
 		if c.Candidate == "" {
 			continue
 		}
+		mid := c.SDPMid
+		if mid == nil {
+			mid = c.SDPMidCamel
+		}
+		mline := c.SDPMLineIndex
+		if mline == nil {
+			mline = c.SDPMLineIndexCamel
+		}
 		if err := tr.AddICECandidate(webrtc.ICECandidateInit{
 			Candidate:     c.Candidate,
-			SDPMid:        c.SDPMid,
-			SDPMLineIndex: c.SDPMLineIndex,
+			SDPMid:        mid,
+			SDPMLineIndex: mline,
 		}); err != nil {
 			return err
 		}
@@ -189,8 +210,19 @@ func (h *RequestHandler) HandlePatch(req PatchRequest) error {
 	return nil
 }
 
-// RegisterRoutes mounts POST /api/offer, PATCH /api/offer, and GET /webrtc-ui on mux.
+func setCORSHeaders(w http.ResponseWriter) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+}
+
+// RegisterRoutes mounts POST /api/offer, PATCH /api/offer, OPTIONS /api/offer (CORS),
+// and GET /webrtc-ui on mux.
 func (h *RequestHandler) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("OPTIONS /api/offer", func(w http.ResponseWriter, _ *http.Request) {
+		setCORSHeaders(w)
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("POST /api/offer", h.ServeOffer)
 	mux.HandleFunc("PATCH /api/offer", h.ServePatch)
 	mux.HandleFunc("GET /webrtc-ui", ServeDebugUI)
@@ -198,6 +230,7 @@ func (h *RequestHandler) RegisterRoutes(mux *http.ServeMux) {
 
 // ServeOffer handles HTTP POST /api/offer.
 func (h *RequestHandler) ServeOffer(w http.ResponseWriter, r *http.Request) {
+	setCORSHeaders(w)
 	var req OfferRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid offer JSON", http.StatusBadRequest)
@@ -214,6 +247,7 @@ func (h *RequestHandler) ServeOffer(w http.ResponseWriter, r *http.Request) {
 
 // ServePatch handles HTTP PATCH /api/offer for Trickle ICE candidates.
 func (h *RequestHandler) ServePatch(w http.ResponseWriter, r *http.Request) {
+	setCORSHeaders(w)
 	var req PatchRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid patch JSON", http.StatusBadRequest)
