@@ -49,3 +49,11 @@ require (
 	golang.org/x/time v0.16.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
+
+replace (
+	github.com/greatacademy/pipego => ../..
+	github.com/greatacademy/pipego/dsp => ../../dsp
+	github.com/greatacademy/pipego/smartturn => ../../smartturn
+	github.com/greatacademy/pipego/transports/sip => ../../transports/sip
+	github.com/greatacademy/pipego/transports/webrtc => ../../transports/webrtc
+)
