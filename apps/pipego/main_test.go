@@ -339,4 +339,50 @@ func TestServeStartEndpointWebRTCAndWebSocket(t *testing.T) {
 	if startWS.SessionID == "" || !strings.HasSuffix(startWS.WSURL, "/ws") || startWS.WSURL != startWS.WSURLAlt {
 		t.Fatalf("unexpected ws start response: %+v", startWS)
 	}
+
+	// 5. With UploadsDir enabled, POST /start advertises fileUploadUrl and /sessions/{id}/files stores & serves files.
+	cfg.UploadsDir = t.TempDir()
+	upHandler, err := NewServeHandler(cfg)
+	if err != nil {
+		t.Fatalf("NewServeHandler with UploadsDir: %v", err)
+	}
+	upSrv := httptest.NewServer(upHandler)
+	defer upSrv.Close()
+
+	upStartResp, err := http.Post(upSrv.URL+"/start", "application/json", strings.NewReader(`{"transport":"webrtc"}`))
+	if err != nil {
+		t.Fatalf("POST /start uploads: %v", err)
+	}
+	var upStart startBotResponse
+	_ = json.NewDecoder(upStartResp.Body).Decode(&upStart)
+	_ = upStartResp.Body.Close()
+	if upStart.FileUploadURL != "/sessions/"+upStart.SessionID+"/files" {
+		t.Fatalf("unexpected fileUploadUrl: %q", upStart.FileUploadURL)
+	}
+
+	uploadReq, _ := http.NewRequest(http.MethodPost, upSrv.URL+upStart.FileUploadURL, strings.NewReader("sample-attachment"))
+	uploadReq.Header.Set("Content-Type", "text/plain")
+	uploadReq.Header.Set("X-Filename", "hello.txt")
+	uploadRes, err := http.DefaultClient.Do(uploadReq)
+	if err != nil {
+		t.Fatalf("POST upload: %v", err)
+	}
+	defer func() { _ = uploadRes.Body.Close() }()
+	if uploadRes.StatusCode != http.StatusCreated {
+		t.Fatalf("POST upload status = %d, want 201", uploadRes.StatusCode)
+	}
+	var upMeta map[string]any
+	_ = json.NewDecoder(uploadRes.Body).Decode(&upMeta)
+	fileURL, _ := upMeta["url"].(string)
+	if fileURL == "" {
+		t.Fatalf("missing uploaded file url: %+v", upMeta)
+	}
+	getRes, err := http.Get(upSrv.URL + fileURL)
+	if err != nil {
+		t.Fatalf("GET uploaded file: %v", err)
+	}
+	defer func() { _ = getRes.Body.Close() }()
+	if getRes.StatusCode != http.StatusOK {
+		t.Fatalf("GET uploaded file status = %d, want 200", getRes.StatusCode)
+	}
 }

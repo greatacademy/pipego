@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/greatacademy/pipego/libs/pipeline"
 	webrtctransport "github.com/greatacademy/pipego/libs/transports/webrtc"
 )
 
@@ -31,11 +32,12 @@ type startICEConfig struct {
 }
 
 type startBotResponse struct {
-	SessionID string          `json:"sessionId"`
-	WebRTCURL string          `json:"webrtcUrl,omitempty"`
-	ICEConfig *startICEConfig `json:"iceConfig,omitempty"`
-	WSURL     string          `json:"wsUrl,omitempty"`
-	WSURLAlt  string          `json:"ws_url,omitempty"`
+	SessionID     string          `json:"sessionId"`
+	WebRTCURL     string          `json:"webrtcUrl,omitempty"`
+	ICEConfig     *startICEConfig `json:"iceConfig,omitempty"`
+	WSURL         string          `json:"wsUrl,omitempty"`
+	WSURLAlt      string          `json:"ws_url,omitempty"`
+	FileUploadURL string          `json:"fileUploadUrl,omitempty"`
 }
 
 type startSessionStore struct {
@@ -66,9 +68,10 @@ func (s *startSessionStore) exists(id string) bool {
 }
 
 // registerStartRoutes mounts Pipecat-compatible POST /start (for Web, iOS,
-// Android, and C++ startBotAndConnect flows) and session-scoped SmallWebRTC
-// routes (/sessions/{sessionId}/api/offer) with CORS preflight support.
-func registerStartRoutes(mux *http.ServeMux, cfg BotConfig, webrtcHandler *webrtctransport.RequestHandler) {
+// Android, and C++ startBotAndConnect flows), session-scoped SmallWebRTC routes
+// (/sessions/{sessionId}/api/offer), and optional file upload routes
+// (/sessions/{sessionId}/files, /files, GET /files/{fileId}) when storage != nil.
+func registerStartRoutes(mux *http.ServeMux, cfg BotConfig, webrtcHandler *webrtctransport.RequestHandler, storage pipeline.FileStorage) {
 	sessions := newStartSessionStore()
 
 	mux.HandleFunc("OPTIONS /start", func(w http.ResponseWriter, _ *http.Request) {
@@ -105,6 +108,9 @@ func registerStartRoutes(mux *http.ServeMux, cfg BotConfig, webrtcHandler *webrt
 		switch transport {
 		case "webrtc", "smallwebrtc":
 			resp.WebRTCURL = fmt.Sprintf("%s://%s/sessions/%s/api/offer", scheme, host, sessionID)
+			if storage != nil {
+				resp.FileUploadURL = fmt.Sprintf("/sessions/%s/files", sessionID)
+			}
 			if req.EnableDefaultIceServers {
 				resp.ICEConfig = &startICEConfig{
 					ICEServers: []startICEServer{{URLs: []string{defaultPublicSTUN}}},
@@ -114,6 +120,9 @@ func registerStartRoutes(mux *http.ServeMux, cfg BotConfig, webrtcHandler *webrt
 			wsURL := fmt.Sprintf("%s://%s/ws", wsScheme, host)
 			resp.WSURL = wsURL
 			resp.WSURLAlt = wsURL
+			if storage != nil {
+				resp.FileUploadURL = "/files"
+			}
 		default:
 			writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("unsupported start transport %q (expected webrtc or websocket)", transport))
 			return
@@ -143,6 +152,45 @@ func registerStartRoutes(mux *http.ServeMux, cfg BotConfig, webrtcHandler *webrt
 		}
 		webrtcHandler.ServePatch(w, r)
 	})
+
+	if storage != nil {
+		mux.HandleFunc("OPTIONS /sessions/{sessionId}/files", func(w http.ResponseWriter, _ *http.Request) {
+			writeStartCORSHeaders(w)
+			w.WriteHeader(http.StatusNoContent)
+		})
+		mux.HandleFunc("POST /sessions/{sessionId}/files", func(w http.ResponseWriter, r *http.Request) {
+			writeStartCORSHeaders(w)
+			sessionID := r.PathValue("sessionId")
+			if !sessions.exists(sessionID) {
+				writeJSONError(w, http.StatusNotFound, "unknown or expired sessionId")
+				return
+			}
+			pipeline.HandleFileUploadHTTP(w, r, storage, sessionID, 4<<20)
+		})
+		mux.HandleFunc("OPTIONS /files", func(w http.ResponseWriter, _ *http.Request) {
+			writeStartCORSHeaders(w)
+			w.WriteHeader(http.StatusNoContent)
+		})
+		mux.HandleFunc("POST /files", func(w http.ResponseWriter, r *http.Request) {
+			writeStartCORSHeaders(w)
+			pipeline.HandleFileUploadHTTP(w, r, storage, "", 4<<20)
+		})
+		mux.HandleFunc("GET /files/{fileId}", func(w http.ResponseWriter, r *http.Request) {
+			writeStartCORSHeaders(w)
+			rc, meta, err := storage.Open(r.Context(), r.PathValue("fileId"))
+			if err != nil {
+				if errors.Is(err, pipeline.ErrFileNotFound) {
+					writeJSONError(w, http.StatusNotFound, "file not found")
+					return
+				}
+				writeJSONError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			defer func() { _ = rc.Close() }()
+			w.Header().Set("Content-Type", meta.ContentType)
+			_, _ = io.Copy(w, rc)
+		})
+	}
 }
 
 func resolveStartTransport(requested, serverDefault string) string {

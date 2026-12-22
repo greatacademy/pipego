@@ -33,6 +33,7 @@ type BotConfig struct {
 	FalseInterruption  bool    `json:"false_interruption" yaml:"false_interruption"`
 	StreamPacer        bool    `json:"stream_pacer" yaml:"stream_pacer"`
 	RecordDir          string  `json:"record_dir" yaml:"record_dir"`
+	UploadsDir         string  `json:"uploads_dir" yaml:"uploads_dir"`
 	RedactPII          bool    `json:"redact_pii" yaml:"redact_pii"`
 	DrainTimeoutSec    int     `json:"drain_timeout_sec" yaml:"drain_timeout_sec"`
 	WebRTCCodec        string  `json:"webrtc_codec" yaml:"webrtc_codec"`
@@ -149,6 +150,7 @@ func applyEnvOverrides(cfg *BotConfig) {
 	setBool("PIPEGO_FALSE_INTERRUPTION", &cfg.FalseInterruption)
 	setBool("PIPEGO_STREAM_PACER", &cfg.StreamPacer)
 	setStr("PIPEGO_RECORD_DIR", &cfg.RecordDir)
+	setStr("PIPEGO_UPLOADS_DIR", &cfg.UploadsDir)
 	setBool("PIPEGO_REDACT_PII", &cfg.RedactPII)
 	setInt("PIPEGO_DRAIN_TIMEOUT_SEC", &cfg.DrainTimeoutSec)
 	setStr("PIPEGO_WEBRTC_CODEC", &cfg.WebRTCCodec)
