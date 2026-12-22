@@ -150,6 +150,9 @@ await client.connect();
 
 ---
 
-## 5. Multi-Party & Global Edge WebRTC via LiveKit SDKs
+## 5. Multi-Party & Global Edge WebRTC via Daily (`libdaily_core`) & LiveKit SDKs
 
-When deploying with `libs/transports/livekit`, connect Web, iOS, Android, Flutter, or Unity clients using the official LiveKit Client SDKs directly to your LiveKit Server while PipeGo joins the room as an agent participant.
+- **Daily (`libs/transports/daily` + official Web / iOS / Android / C++ `DailyTransport`)**:
+  `daily.NewNativeTransport` loads `libpipego_daily` (`cd libs/transports/daily/rust && cargo build --release`) and Daily's official `libdaily_core` (from `daily-co/daily-core-sdk` Releases, pointed to via `PIPEGO_DAILY_CORE_LIB_PATH`) with zero CGO via `ebitengine/purego`. PipeGo joins real Daily.co rooms with custom per-session audio/video tracks, per-participant renderers, RTVI `app-message`, transcription, recording, and SIP dial-in/dial-out, interoperating directly with official Pipecat `DailyTransport` clients on Web, iOS, Android, and C++.
+- **LiveKit (`libs/transports/livekit` + official LiveKit SDKs)**:
+  Connect Web, iOS, Android, Flutter, C++, or Unity clients using the official LiveKit Client SDKs directly to your LiveKit Server while PipeGo joins the room as an agent participant.

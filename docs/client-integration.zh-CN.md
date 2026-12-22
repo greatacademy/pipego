@@ -150,6 +150,9 @@ await client.connect();
 
 ---
 
-## 5. 多人房间与全球边缘 WebRTC（LiveKit SDK）
+## 5. 多人房间与全球边缘 WebRTC（Daily `libdaily_core` 与 LiveKit SDK）
 
-使用 `libs/transports/livekit` 部署时，Web、iOS、Android、Flutter、Unity 客户端直接使用 LiveKit 官方客户端 SDK 连接 LiveKit Server，PipeGo 以 Agent 参与者身份加入同一房间即可。
+- **Daily（`libs/transports/daily` + 官方 Web / iOS / Android / C++ `DailyTransport`）**：
+  `daily.NewNativeTransport` 通过零 CGO 的 `ebitengine/purego` 加载 `libpipego_daily`（`cd libs/transports/daily/rust && cargo build --release`）与 Daily 官方 `libdaily_core`（从 `daily-co/daily-core-sdk` Releases 下载并通过 `PIPEGO_DAILY_CORE_LIB_PATH` 指定）。PipeGo 以真实 WebRTC 参与者加入 Daily.co 房间，支持会话级自定义音视频轨、参与者音频/视频渲染器、RTVI `app-message`、转写、录制和 SIP dial-in/dial-out，可与 Pipecat 官方 Web / iOS / Android / C++ `DailyTransport` 直接互通。
+- **LiveKit（`libs/transports/livekit` + 官方 LiveKit SDK）**：
+  Web、iOS、Android、Flutter、C++、Unity 客户端直接使用 LiveKit 官方客户端 SDK 连接 LiveKit Server，PipeGo 以 Agent 参与者身份加入同一房间即可。

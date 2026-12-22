@@ -39,7 +39,7 @@
 | **Primary Language** | **Go 1.27** | `iter.Seq`, `log/slog`, `testing/synctest`, `testing.B.Loop`, modern `net/http` routing |
 | **Native Compute / DSP** | **Rust (Edition 2024)** + **Pure-Go ONNX** | SIMD audio DSP, 8kHz + 16kHz Silero VAD v5, Whisper Log-Mel, QDQ ONNX SmartTurn v3.2 |
 | **WASM Runtime** | **`wazero`** (pure Go) | Zero-CGO execution of embedded Rust WASM modules with SIMD128 support |
-| **Dynamic FFI (Optional)** | **`ebitengine/purego`** | Zero-CGO loading of `libopus` (48kHz Opus), `libpipego_smartturn` (`ort` ONNX Runtime), and `libpipego_moq` (`moq-net` + `hang` + `moq-tokio`) |
+| **Dynamic FFI (Optional)** | **`ebitengine/purego`** | Zero-CGO loading of `libopus` (48kHz Opus), `libpipego_smartturn` (`ort` ONNX Runtime), `libpipego_moq` (`moq-net` + `hang` + `moq-tokio`), and `libpipego_daily` (runtime `libdaily_core` WebRTC bridge) |
 | **WebRTC / SRTP** | **Pion WebRTC v4** + **`pion/srtp/v3`** | Pure Go WebRTC (Opus/G.722/PCMA/PCMU + VP8 video + Trickle ICE) and SDES SRTP |
 | **LiveKit / SIP / Daily / MoQ / WhatsApp / Avatars** | **`livekit/server-sdk-go/v2`**, **`emiago/sipgo`**, **`pion/rtp`**, Daily, MoQ, Meta Graph, Tavus/HeyGen/LemonSlice | Native Go real-time rooms, SIP/SRTP Digest Auth telephony, QUIC media objects, WhatsApp Business Calling, and lip-synced video avatars |
 | **WebSocket** | **`coder/websocket`** | First-class `context.Context` and 8 telephony serializers (Twilio, Telnyx, Plivo, Vonage, Genesys, Exotel, Jambonz, Amazon Connect) |
@@ -61,6 +61,7 @@ Go owns all concurrency, networking, pipeline orchestration, flows, transports, 
 | **`libs/text`** | Streaming sentence segmentation (abbreviations, decimals, CJK), Markdown stripping, expressive tag parsing, and 13 spoken TTS text transforms | `serde`, `serde_json` | Embedded WASM via `wazero` + pure-Go spoken text transform pipeline |
 | **`libs/smartturn`** | Whisper 80-bin Slaney Log-Mel spectrogram extraction, 8-second sliding audio buffer, SmartTurn v3.2 end-of-turn neural prediction, and remote HTTP analyzer | `rustfft`, `smart-turn-v3.2-cpu.onnx` (~8.3 MB) | Pure-Go QDQ ONNX engine (`CGO_ENABLED=0`, all OS/arch) + optional `ort`/`purego` native `cdylib` acceleration |
 | **`libs/transports/moq/rust`** | Standard MoQ-Lite / IETF MoQ + Hang protocol bridge (`catalog.json`, `audio/data`, `transcript.json.z` `Mode::Stream`, `seq`/`epoch` watermark) for direct `@pipecat-ai/moq-transport` interoperability | `moq-net`, `hang`, `moq-tokio`, `tokio` | Zero-CGO `ebitengine/purego` `cdylib` (`libpipego_moq.{dylib,so}`) loaded by `moq.NewNativeTransport` |
+| **`libs/transports/daily/rust`** | Runtime `libdaily_core` WebRTC room bridge (custom per-session audio/video tracks, participant renderers, RTVI `app-message`, transcription, recording, SIP dial-in/out & DTMF) for direct Pipecat `DailyTransport` interoperability | `libloading`, `serde_json` (loads `daily-co/daily-core-sdk` `libdaily_core` at runtime) | Zero-CGO `ebitengine/purego` `cdylib` (`libpipego_daily.{dylib,so}`) loaded by `daily.NewNativeTransport` |
 
 ---
 
@@ -103,7 +104,7 @@ pipego/
 │   │   ├── livekit/                # LiveKit Go SDK v2 (wideband audio, video tracks, paced output)
 │   │   ├── sip/                    # sipgo + pion/rtp + pion/srtp/v3 (G.722/PCMA/PCMU, SDES SRTP, Digest REGISTER, Outbound INVITE, RFC2833)
 │   │   ├── local/                  # In-memory stream + zero-CGO live microphone/speaker SystemAudioSession
-│   │   ├── daily/                  # Daily.co REST room/token client + real-time audio/video/app-message transport
+│   │   ├── daily/                  # Daily.co REST client + real Daily room WebRTC bridge (`libdaily_core` via `purego`)
 │   │   ├── moq/                    # MoQ stream framing + standard MoQ-Lite / Hang Rust bridge (`moq-net` + `hang` via `purego`)
 │   │   ├── whatsapp/               # Meta WhatsApp Business Calling webhook, HMAC verification, Graph API & WebRTC bridge
 │   │   └── avatar/                 # Real-time lip-synced video avatar processors (Tavus, HeyGen, LemonSlice)
