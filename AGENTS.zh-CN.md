@@ -9,7 +9,7 @@
 | [docs/architecture.zh-CN.md](docs/architecture.zh-CN.md) | 定位与原则、可行性分析、Go + Rust 混用架构、技术选型、目录结构、依赖规则与路线图 |
 | [docs/pipecat-parity.zh-CN.md](docs/pipecat-parity.zh-CN.md) | Pipecat（`v1.19.0`）→ PipeGo 功能与测试对照矩阵 |
 | [docs/livekit-inspirations.zh-CN.md](docs/livekit-inspirations.zh-CN.md) | 参考 LiveKit（`v1.14.1`）与 LiveKit Agents（`livekit-agents@1.9.6`）的架构与工程借鉴设计 |
-| [docs/client-integration.zh-CN.md](docs/client-integration.zh-CN.md) | Web/React（`@pipecat-ai/client-js`）、RTVI WebSocket、LiveKit SDK、Go `libs/client` 与 `@pipego/moq-transport` 接入指南 |
+| [docs/client-integration.zh-CN.md](docs/client-integration.zh-CN.md) | Web/React（`@pipecat-ai/client-js`、SmallWebRTC、WebSocket Protobuf、MoQ-Lite/Hang）、LiveKit SDK 与 Go `libs/client` 接入指南 |
 
 ## 项目概览
 

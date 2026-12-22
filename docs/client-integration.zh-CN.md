@@ -116,13 +116,9 @@ _ = c.SendText(ctx, "今天东京天气怎么样？")
 
 ---
 
-## 4. MoQ（Media over QUIC）接入（`@pipecat-ai/moq-transport` 与 `sdks/moq-transport`）
+## 4. MoQ（Media over QUIC）接入（直连官方 `@pipecat-ai/moq-transport`）
 
-PipeGo 的 `libs/transports/moq` 提供**两种** MoQ 传输模式：
-
-### 4.1 标准 MoQ-Lite / Hang（`moq.NewNativeTransport`）——直连官方 `@pipecat-ai/moq-transport`
-
-`moq.NewNativeTransport` 通过零 CGO 的 `ebitengine/purego` 加载 Rust `moq-net` + `hang` + `moq-tokio` 动态库（`libs/transports/moq/rust`），直连标准 MoQ Relay（`https://`、`moqt://`、`wss://`）并发布：
+PipeGo 的 `libs/transports/moq`（`moq.NewNativeTransport`）通过零 CGO 的 `ebitengine/purego` 加载 Rust `moq-net` + `hang` + `moq-tokio` 动态库（`libs/transports/moq/rust`），直连标准 MoQ Relay（`https://`、`moqt://`、`wss://`）并发布：
 - `catalog.json`（`hang::Catalog`）：声明 `audio/data`（`opus` 48 kHz）与 `transcript.json.z`（`mode: "stream"`）
 - `audio/data`：`hang::container::Frame` 带时间戳 Opus 音频流，内置 25 秒生产端前瞻缓冲上限（低于浏览器 30 秒丢帧阈值）
 - `transcript.json.z`：基于 `seq` + `epoch` 的断线重放去重水位线（`TranscriptWatermark`）
@@ -143,24 +139,6 @@ const client = new PipecatClient({
   enableMic: true,
 });
 await client.connect();
-```
-
-### 4.2 轻量直连流封装（`moq.NewTransport`）——零依赖 `@pipego/moq-transport`
-
-对于无需外部 MoQ Relay 的轻量 WebTransport 直连场景，PipeGo 同时提供零运行时依赖的 TypeScript 插件 `@pipego/moq-transport`（`sdks/moq-transport/`），与 Go 端 27 字节大端头二进制帧格式对齐并内置 `acceptTranscriptRecord` 去重：
-
-```ts
-import { PipeGoMoQTransport } from "@pipego/moq-transport";
-
-const transport = new PipeGoMoQTransport({
-  url: "https://localhost:4433/moq",
-  namespace: "pipego/room-1",
-  sampleRate: 16000,
-});
-
-transport.onMessage((msg) => console.log("RTVI over MoQ:", msg));
-await transport.connect();
-await transport.sendReadyMessage();
 ```
 
 ---

@@ -116,13 +116,9 @@ For stress-testing `pipego serve` with hundreds of concurrent sessions, use `cli
 
 ---
 
-## 4. MoQ (Media over QUIC) Integration (`@pipecat-ai/moq-transport` & `sdks/moq-transport`)
+## 4. MoQ (Media over QUIC) Integration via Official `@pipecat-ai/moq-transport`
 
-PipeGo's `libs/transports/moq` supports **two** MoQ transport modes:
-
-### 4.1 Standard MoQ-Lite / Hang (`moq.NewNativeTransport`) — Official `@pipecat-ai/moq-transport`
-
-`moq.NewNativeTransport` loads the Rust `moq-net` + `hang` + `moq-tokio` shared library (`libs/transports/moq/rust`, zero CGO via `ebitengine/purego`), connecting to standard MoQ relays (`https://`, `moqt://`, `wss://`) and publishing:
+PipeGo's `libs/transports/moq` (`moq.NewNativeTransport`) loads the Rust `moq-net` + `hang` + `moq-tokio` shared library (`libs/transports/moq/rust`, zero CGO via `ebitengine/purego`), connecting to standard MoQ relays (`https://`, `moqt://`, `wss://`) and publishing:
 - `catalog.json` (`hang::Catalog`) declaring `audio/data` (`opus`, 48 kHz) and `transcript.json.z` (`mode: "stream"`)
 - `hang::container::Frame` timestamped Opus audio on `audio/data` with a 25-second producer lookahead cap (safely below the 30-second browser audio-buffer ceiling)
 - `seq` + `epoch` deduplicated RTVI messages on `transcript.json.z` (`TranscriptWatermark`)
@@ -143,24 +139,6 @@ const client = new PipecatClient({
   enableMic: true,
 });
 await client.connect();
-```
-
-### 4.2 Direct Stream Framing (`moq.NewTransport`) — Zero-Dep `@pipego/moq-transport`
-
-For lightweight direct WebTransport stream deployments without an external MoQ relay, PipeGo also provides the zero-dependency TypeScript plugin `@pipego/moq-transport` (`sdks/moq-transport/`) matching `moq.EncodeObject` / `moq.DecodeObject` and `acceptTranscriptRecord` deduplication:
-
-```ts
-import { PipeGoMoQTransport } from "@pipego/moq-transport";
-
-const transport = new PipeGoMoQTransport({
-  url: "https://localhost:4433/moq",
-  namespace: "pipego/room-1",
-  sampleRate: 16000,
-});
-
-transport.onMessage((msg) => console.log("RTVI over MoQ:", msg));
-await transport.connect();
-await transport.sendReadyMessage();
 ```
 
 ---
