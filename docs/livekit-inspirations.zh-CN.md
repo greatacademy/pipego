@@ -159,3 +159,24 @@
 | **P2** | 统一 `SessionReport` + 细粒度 `RecordingOptions` / PII 脱敏 + 链式 `ExpectEvents` | `livekit/agents` `voice/{report,agent_session,run_result}.py` | `libs/eval/session_report.go` | 已完成 |
 | **已完成** | 节点级共享本地 ML 运行时（`NativeRuntime` / 编译期 WASM） | `livekit/agents` `ipc/inference_proc_executor.py` | `libs/smartturn/go`、`libs/dsp/go` | 已完成 |
 | **已完成** | 基于词级已播时长的打断上下文精准截断 | `livekit/agents` `voice/agent_activity.py` | `libs/llm` | 已完成 |
+
+---
+
+## 4. 上游高价值边界测试用例移植对照表
+
+所有移植用例均在 `CGO_ENABLED=0 go test -race ./...` 下运行，并在时间与并发测试中采用 Go 确定性虚拟时钟 `testing/synctest`：
+
+| 领域 | 上游参考测试文件 | PipeGo 测试套件 | 覆盖的关键边界与不变量 |
+| :--- | :--- | :--- | :--- |
+| **Protobuf 解码预算** | `livekit/livekit` `pkg/utils/protobudget_test.go` | `libs/bus/budget_test.go` | 预算随大小上限线性缩放、128 KiB 真实 PCM 音频帧无误报放行、空消息放大攻击拦截、深层嵌套 `> MaxDepth` 拦截、未知扩展字段向后兼容、截断报文拒绝 |
+| **单调 Attempt、令牌与调度** | `livekit/livekit` `pkg/agent/{jobtoken,worker}_test.go`、`pkg/routing/selector/sysload_test.go` | `libs/worker/dispatch_test.go`、`apps/pipego/main_test.go` | 时钟回拨下 `AdvanceAttempt` 仍单调递增、高并发 `AttemptFence` 竞态安全、`ParseJobAttempt` 非法格式拒绝、错密钥/篡改/过期 `JobTokenIssuer`、`MovingAverage` 窗口滑动、`WorkerHealth` 30s 宽限与排空 `/healthz`+`/readyz`、`SelectLeastLoadedWorker` 全不可用报错 |
+| **Opus RED 与播放延迟** | `livekit/livekit` `pkg/sfu/{redreceiver,playoutdelay}_test.go` | `libs/transports/webrtc/red_playout_test.go` | 纯主块与多冗余块编解码、14-bit 最大偏移（`0x3FFF`）与 10-bit 最大块长（`0x3FF`）、越界/截断头与载荷拒绝、`PlayoutDelay` `[0ms, 40950ms]` 边界、10ms 量化、`MinMs > MaxMs` 与短缓冲报错 |
+| **预热连接池 `ConnectionPool`** | `livekit/agents` `tests/test_connection_pool.py` | `libs/pipeline/conn_pool_test.go` | `Invalidate` 不误关借出中连接但立刻关空闲连接、`Close()` 精确一次回收未归还的 retired 连接、握手在途被 `Invalidate` 丢弃并重连、`Prewarm` 失败后重试、`MaxSessionDuration` 轮换与 `MarkRefreshedOnGet` 续期 |
+| **多服务商 `FallbackProcessor`** | `livekit/agents` `tests/test_llm_fallback.py` | `libs/pipeline/livekit_p0_test.go` | 流挂起触发 `FirstTokenTimeout` 切换、`RetryOnChunkSent=false` 杜绝吐块后重复说话、`RetryOnChunkSent=true` 允许重放、`Sticky=true` vs `Sticky=false` 主恢复后的路由行为、`OnAvailabilityChanged` 状态回调 |
+| **`TypedOpsQueue` 与 `BoundedSet`** | `livekit/livekit` `pkg/utils/opsqueue.go`、`livekit/agents` `utils/bounded_dict.py` | `libs/pipeline/livekit_p0_test.go` | `FlushOnStop=true` 严格 FIFO、重复 `Stop()` 幂等、`BoundedSet` 环形淘汰与重新插入已淘汰 key |
+| **TTS `SentenceStreamPacer`** | `livekit/agents` `tests/test_stream_pacer_end_input_tail.py` | `libs/llm/livekit_p1_test.go` | 首句直发、音频充裕时后续合批、`MaxTextLength` 强制冲刷、`LLMFullResponseEndFrame` 保留无标点尾句不丢失、`InterruptionFrame` 丢弃旧缓冲不串台 |
+| **运行时护栏 `GuardrailProcessor`** | `livekit/agents` `tests/test_guardrail.py` | `libs/llm/livekit_p1_test.go` | `CombineGuardrailDecisions`（首个 `Block` 胜出、`Steer` 拼接指令并合并工具保留首个冲突值）、`agent_sentence` 放行前序安全句并从违规句起止损、评估器异常严格遵循 `OnErrorAllow` / `OnErrorBlock` |
+| **驻留安抚 `FillerScheduler`** | `livekit/agents` `tests/test_filler.py` | `libs/llm/livekit_p1_test.go` | 驻留未满不触发、`ResetDwell()` 重置、用户/Bot 说话暂停并重启计时、`InterruptionFrame` 取消在途安抚、`Interval` 与 `MaxSteps` 封顶、`Stop()` 彻底清理定时器无泄漏 |
+| **虚假打断与轮次边界** | `livekit/agents` `tests/test_agent_interruptions.py`、`tests/test_user_turn.py` | `libs/turns/livekit_turns_test.go` | 超时恢复续播、`BackchannelBoundaryStart`/`End` 窗口内抑制反馈词与窗口外确认打断、`DynamicEndpointing` 越界置信度截断与 `Reset()`、`UserTurnLimitStrategy` 字数/时长累计仅在 `BotStartedSpeakingFrame` 清零、`SpeculationGate` 重试与时长双上限 |
+| **等功率 `BackgroundAudioPlayer`** | `livekit/agents` `tests/test_background_audio_aclose.py` | `libs/audio/background_audio_test.go` | 零拷贝快路径、`sin`/`cos` 等功率中点校验、非循环音频自然播完停止、`StopAmbient()` 淡出环境音同时保留思考音、int16 饱和防溢出 |
+| **`SessionReport` 与 `ExpectEvents`** | `livekit/agents` `tests/test_session_options_report.py` | `libs/eval/session_report_test.go` | 时间线 + Token 用量 JSON 导出、跨消息/错误帧/嵌套工具参数 map 与 slice 递归 PII 脱敏（邮箱/SSN/电话/卡号）、`ExpectEvents` 正常与失败断言路径 |
