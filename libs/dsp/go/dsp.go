@@ -43,7 +43,8 @@ func (r *Runtime) Close(ctx context.Context) error {
 }
 
 // Session is a per-call WASM instance providing resampling, RNNoise denoising,
-// and Silero VAD with isolated linear memory.
+// and Silero VAD (native 8kHz + 16kHz WASM + automatic resampling for arbitrary rates)
+// with isolated linear memory.
 type Session struct {
 	mu  sync.Mutex
 	mod api.Module
@@ -60,6 +61,7 @@ type Session struct {
 	fnVadProc   api.Function
 	denHandle   uint64
 	vadHandle   uint64
+	vad8k       *silero8kRunner
 	initialized bool
 }
 
@@ -101,6 +103,7 @@ func (s *Session) Close(ctx context.Context) error {
 		_, _ = s.fnVadFree.Call(ctx, s.vadHandle)
 		s.vadHandle = 0
 	}
+	s.vad8k = nil
 	s.initialized = false
 	return s.mod.Close(ctx)
 }
@@ -137,11 +140,7 @@ func (s *Session) readAndFreePacked(ctx context.Context, packed uint64) ([]byte,
 	return out, nil
 }
 
-// Resample implements audio.Resampler using the Rust rubato sinc resampler.
-func (s *Session) Resample(pcm []byte, inRate, outRate int) ([]byte, error) {
-	ctx := context.Background()
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Session) resampleLocked(ctx context.Context, pcm []byte, inRate, outRate int) ([]byte, error) {
 	if len(pcm) == 0 || inRate == outRate {
 		cp := make([]byte, len(pcm))
 		copy(cp, pcm)
@@ -160,11 +159,23 @@ func (s *Session) Resample(pcm []byte, inRate, outRate int) ([]byte, error) {
 	return s.readAndFreePacked(ctx, res[0])
 }
 
-// Denoise implements audio.Denoiser using Rust nnnoiseless (RNNoise @ 48kHz).
-func (s *Session) Denoise(pcm []byte, _ int) ([]byte, error) {
+// Resample implements audio.Resampler using the Rust rubato sinc resampler.
+func (s *Session) Resample(pcm []byte, inRate, outRate int) ([]byte, error) {
 	ctx := context.Background()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.resampleLocked(ctx, pcm, inRate, outRate)
+}
+
+// Denoise implements audio.Denoiser using Rust nnnoiseless (RNNoise @ 48kHz),
+// automatically resampling non-48kHz input to 48kHz and back to sampleRate.
+func (s *Session) Denoise(pcm []byte, sampleRate int) ([]byte, error) {
+	ctx := context.Background()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(pcm) == 0 {
+		return nil, nil
+	}
 	if s.denHandle == 0 {
 		res, err := s.fnDenNew.Call(ctx)
 		if err != nil {
@@ -172,25 +183,39 @@ func (s *Session) Denoise(pcm []byte, _ int) ([]byte, error) {
 		}
 		s.denHandle = res[0]
 	}
-	ptr, err := s.writeBytes(ctx, pcm)
+	work := pcm
+	if sampleRate > 0 && sampleRate != 48000 {
+		var err error
+		work, err = s.resampleLocked(ctx, pcm, sampleRate, 48000)
+		if err != nil {
+			return nil, err
+		}
+	}
+	ptr, err := s.writeBytes(ctx, work)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _, _ = s.fnFree.Call(ctx, ptr, uint64(len(pcm))) }()
-
-	res, err := s.fnDenProc.Call(ctx, s.denHandle, ptr, uint64(len(pcm)))
-	if err != nil {
-		return nil, fmt.Errorf("dsp_denoiser_process: %w", err)
+	res, callErr := s.fnDenProc.Call(ctx, s.denHandle, ptr, uint64(len(work)))
+	_, _ = s.fnFree.Call(ctx, ptr, uint64(len(work)))
+	if callErr != nil {
+		return nil, fmt.Errorf("dsp_denoiser_process: %w", callErr)
 	}
-	return s.readAndFreePacked(ctx, res[0])
+	denoised, err := s.readAndFreePacked(ctx, res[0])
+	if err != nil {
+		return nil, err
+	}
+	if sampleRate > 0 && sampleRate != 48000 {
+		return s.resampleLocked(ctx, denoised, 48000, sampleRate)
+	}
+	return denoised, nil
 }
 
-// InitSileroVAD initializes the embedded Silero VAD ONNX model inside the WASM session.
+// InitSileroVAD initializes both the 16kHz WASM and 8kHz native Silero VAD v5 models.
 func (s *Session) InitSileroVAD(ctx context.Context) error {
 	return s.InitSileroVADFromBytes(ctx, defaultSileroModel)
 }
 
-// InitSileroVADFromBytes initializes Silero VAD from custom ONNX model bytes.
+// InitSileroVADFromBytes initializes Silero VAD (8kHz + 16kHz) from custom ONNX model bytes.
 func (s *Session) InitSileroVADFromBytes(ctx context.Context, modelBytes []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -212,23 +237,56 @@ func (s *Session) InitSileroVADFromBytes(ctx context.Context, modelBytes []byte)
 		return errors.New("failed to initialize Silero VAD model in WASM")
 	}
 	s.vadHandle = res[0]
+
+	if w8k, err := parseSilero8kWeights(modelBytes); err == nil {
+		s.vad8k = newSilero8kRunner(w8k)
+	}
 	return nil
 }
 
-// VoiceConfidence implements audio.VADAnalyzer using Silero VAD in WASM.
-func (s *Session) VoiceConfidence(ctx context.Context, pcm []byte, _ int) (float64, error) {
+// ResetSileroVAD resets both the 8kHz and 16kHz Silero VAD recurrent LSTM hidden states.
+func (s *Session) ResetSileroVAD(ctx context.Context) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.vadHandle != 0 {
+		_, _ = s.fnVadReset.Call(ctx, s.vadHandle)
+	}
+	if s.vad8k != nil {
+		s.vad8k.reset()
+	}
+}
+
+// VoiceConfidence implements audio.VADAnalyzer using Silero VAD v5:
+//   - sampleRate == 8000: runs the dedicated 8kHz Silero VAD branch directly (zero resampling)
+//   - sampleRate <= 0 or sampleRate == 16000: runs the 16kHz Rust WASM Silero VAD branch
+//   - any other sampleRate (e.g. 24000, 48000): resamples to 16000 Hz first via rubato sinc
+func (s *Session) VoiceConfidence(ctx context.Context, pcm []byte, sampleRate int) (float64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.vadHandle == 0 {
 		return 0, errors.New("silero VAD not initialized; call InitSileroVAD first")
 	}
-	ptr, err := s.writeBytes(ctx, pcm)
+	if len(pcm) < 2 {
+		return 0, nil
+	}
+	if sampleRate == 8000 && s.vad8k != nil {
+		return float64(s.vad8k.processPCM16(pcm)), nil
+	}
+	work := pcm
+	if sampleRate > 0 && sampleRate != 16000 {
+		var err error
+		work, err = s.resampleLocked(ctx, pcm, sampleRate, 16000)
+		if err != nil {
+			return 0, err
+		}
+	}
+	ptr, err := s.writeBytes(ctx, work)
 	if err != nil {
 		return 0, err
 	}
-	defer func() { _, _ = s.fnFree.Call(ctx, ptr, uint64(len(pcm))) }()
+	defer func() { _, _ = s.fnFree.Call(ctx, ptr, uint64(len(work))) }()
 
-	res, err := s.fnVadProc.Call(ctx, s.vadHandle, ptr, uint64(len(pcm)))
+	res, err := s.fnVadProc.Call(ctx, s.vadHandle, ptr, uint64(len(work)))
 	if err != nil {
 		return 0, fmt.Errorf("dsp_vad_process: %w", err)
 	}

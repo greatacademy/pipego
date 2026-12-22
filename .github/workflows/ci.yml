@@ -15,5 +15,10 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
+      - name: Build native SmartTurn ONNX library for Linux CI
+        run: cargo build --manifest-path libs/smartturn/Cargo.toml --release --locked
       - run: pnpm install --frozen-lockfile
-      - run: NX_TUI=false pnpm nx run-many -t build test lint tidy-check buf-lint
+      - name: Build, test, lint, tidy-check, and buf-lint all projects
+        env:
+          PIPEGO_SMARTTURN_LIB_PATH: ${{ github.workspace }}/libs/smartturn/target/release/libpipego_smartturn.so
+        run: NX_TUI=false pnpm nx run-many -t build test lint tidy-check buf-lint

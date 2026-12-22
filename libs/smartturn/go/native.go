@@ -3,6 +3,7 @@ package smartturn
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -31,11 +32,12 @@ const (
 type NativeOption func(*nativeConfig)
 
 type nativeConfig struct {
-	libraryPath  string
-	modelPath    string
-	modelBytes   []byte
-	cacheDir     string
-	intraThreads int
+	libraryPath        string
+	modelPath          string
+	modelBytes         []byte
+	cacheDir           string
+	intraThreads       int
+	requireNativeCDyLb bool
 }
 
 // WithLibraryPath loads libpipego_smartturn.{so,dylib} directly from path, bypassing embedded bytes.
@@ -63,6 +65,12 @@ func WithIntraThreads(n int) NativeOption {
 	return func(c *nativeConfig) { c.intraThreads = n }
 }
 
+// WithRequireNativeLibrary disables automatic fallback to the pure-Go SmartTurn v3.2
+// ONNX evaluator when no native cdylib is available for the host OS/architecture.
+func WithRequireNativeLibrary() NativeOption {
+	return func(c *nativeConfig) { c.requireNativeCDyLb = true }
+}
+
 type nativeSymbols struct {
 	stNew               func() uintptr
 	stFreeHandle        func(uintptr)
@@ -74,21 +82,20 @@ type nativeSymbols struct {
 	stEnginePredict     func(uintptr, uintptr) float32
 }
 
-// NativeRuntime holds a purego-loaded Rust ONNX Runtime SmartTurn v3.2 engine.
-// A single NativeRuntime can be shared across many concurrent sessions via NewAnalyzer.
+// NativeRuntime holds a SmartTurn v3.2 ONNX Runtime engine (using zero-CGO purego
+// native ORT when a platform cdylib is present, and seamlessly falling back to the
+// pure-Go ONNX QDQ engine on Linux/Windows/other platforms when no cdylib is present).
 type NativeRuntime struct {
-	mu      sync.Mutex
-	syms    nativeSymbols
-	engine  uintptr
-	libPath string
+	mu         sync.Mutex
+	syms       nativeSymbols
+	engine     uintptr
+	libPath    string
+	pureEngine *PureGoEngine
+	closed     bool
 }
 
-// NewNativeRuntime loads the Rust ONNX Runtime cdylib (zero CGO via purego) and
-// initializes the SmartTurn v3.2 model.
-//
-// Resolution order:
-//   - Library: WithLibraryPath -> PIPEGO_SMARTTURN_LIB_PATH -> embedded cdylib (extracted & cached by SHA256).
-//   - Model:   WithModelPath -> PIPEGO_SMARTTURN_MODEL_PATH -> WithModelBytes -> embedded smart-turn-v3.2-cpu.onnx (in-memory).
+// NewNativeRuntime loads the SmartTurn v3.2 ONNX model via purego native ORT (when
+// available) or the pure-Go ONNX QDQ evaluator.
 func NewNativeRuntime(opts ...NativeOption) (*NativeRuntime, error) {
 	cfg := nativeConfig{
 		libraryPath:  os.Getenv(EnvLibraryPath),
@@ -105,14 +112,28 @@ func NewNativeRuntime(opts ...NativeOption) (*NativeRuntime, error) {
 		cfg.intraThreads = 1
 	}
 
-	libPath, err := resolveLibraryPath(cfg.libraryPath, cfg.cacheDir)
-	if err != nil {
-		return nil, err
+	libPath, libErr := resolveLibraryPath(cfg.libraryPath, cfg.cacheDir)
+	if libErr != nil {
+		if cfg.requireNativeCDyLb {
+			return nil, libErr
+		}
+		pureEng, err := loadPureFallbackEngine(cfg)
+		if err != nil {
+			return nil, fmt.Errorf("%w (pure-Go fallback failed: %w)", libErr, err)
+		}
+		return &NativeRuntime{pureEngine: pureEng}, nil
 	}
 
 	handle, err := purego.Dlopen(libPath, purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {
-		return nil, fmt.Errorf("dlopen smartturn library %q: %w", libPath, err)
+		if cfg.requireNativeCDyLb {
+			return nil, fmt.Errorf("dlopen smartturn library %q: %w", libPath, err)
+		}
+		pureEng, pErr := loadPureFallbackEngine(cfg)
+		if pErr != nil {
+			return nil, fmt.Errorf("dlopen smartturn library %q: %w", libPath, err)
+		}
+		return &NativeRuntime{pureEngine: pureEng}, nil
 	}
 
 	var syms nativeSymbols
@@ -157,15 +178,38 @@ func NewNativeRuntime(opts ...NativeOption) (*NativeRuntime, error) {
 	}, nil
 }
 
-// LibraryPath returns the resolved filesystem path of the loaded native library.
+func loadPureFallbackEngine(cfg nativeConfig) (*PureGoEngine, error) {
+	switch {
+	case cfg.modelPath != "":
+		raw, err := os.ReadFile(cfg.modelPath)
+		if err != nil {
+			return nil, err
+		}
+		return NewPureGoEngine(raw)
+	case len(cfg.modelBytes) > 0:
+		return NewPureGoEngine(cfg.modelBytes)
+	case len(embeddedModelBytes) > 0:
+		return getEmbeddedPureGoEngine()
+	default:
+		return nil, fmt.Errorf("no smartturn ONNX model configured (set %s)", EnvModelPath)
+	}
+}
+
+// LibraryPath returns the resolved filesystem path of the loaded native library (empty when running pure-Go ONNX).
 func (r *NativeRuntime) LibraryPath() string {
 	return r.libPath
+}
+
+// IsPureGoFallback reports whether NativeRuntime is executing the pure-Go ONNX evaluator.
+func (r *NativeRuntime) IsPureGoFallback() bool {
+	return r.pureEngine != nil
 }
 
 // Close releases the underlying ONNX Runtime session.
 func (r *NativeRuntime) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.closed = true
 	if r.engine != 0 {
 		r.syms.stEngineFree(r.engine)
 		r.engine = 0
@@ -173,16 +217,18 @@ func (r *NativeRuntime) Close() error {
 	return nil
 }
 
-// NativeAnalyzer implements turns.TurnAnalyzer using the native Rust ONNX Runtime engine.
+// NativeAnalyzer implements turns.TurnAnalyzer using NativeRuntime.
 type NativeAnalyzer struct {
 	rt        *NativeRuntime
 	mu        sync.Mutex
 	bufHandle uintptr
+	samples   []float32
+	closed    bool
 	threshold float64
 	resampler audio.Resampler
 }
 
-// NewAnalyzer creates a per-session NativeAnalyzer sharing r's ONNX Runtime session.
+// NewAnalyzer creates a per-session NativeAnalyzer sharing r's ONNX session.
 func (r *NativeRuntime) NewAnalyzer(threshold float64, resampler audio.Resampler) (*NativeAnalyzer, error) {
 	if threshold <= 0 {
 		threshold = 0.5
@@ -191,15 +237,20 @@ func (r *NativeRuntime) NewAnalyzer(threshold float64, resampler audio.Resampler
 		resampler = audio.LinearResampler{}
 	}
 	r.mu.Lock()
-	if r.engine == 0 {
+	if r.closed || (r.engine == 0 && r.pureEngine == nil) {
 		r.mu.Unlock()
 		return nil, errors.New("smartturn native runtime closed")
 	}
-	h := r.syms.stNew()
-	r.mu.Unlock()
-	if h == 0 {
-		return nil, errors.New("failed to allocate smartturn audio buffer")
+	var h uintptr
+	if r.pureEngine == nil {
+		h = r.syms.stNew()
+		if h == 0 {
+			r.mu.Unlock()
+			return nil, errors.New("failed to allocate smartturn audio buffer")
+		}
 	}
+	r.mu.Unlock()
+
 	return &NativeAnalyzer{
 		rt:        r,
 		bufHandle: h,
@@ -212,6 +263,8 @@ func (r *NativeRuntime) NewAnalyzer(threshold float64, resampler audio.Resampler
 func (a *NativeAnalyzer) Close() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.closed = true
+	a.samples = nil
 	if a.bufHandle != 0 {
 		a.rt.syms.stFreeHandle(a.bufHandle)
 		a.bufHandle = 0
@@ -224,8 +277,8 @@ func (a *NativeAnalyzer) AppendAudio(pcm []byte, sampleRate int) {
 	if len(pcm) == 0 {
 		return
 	}
-	if sampleRate > 0 && sampleRate != 16000 {
-		resampled, err := a.resampler.Resample(pcm, sampleRate, 16000)
+	if sampleRate > 0 && sampleRate != stSampleRate {
+		resampled, err := a.resampler.Resample(pcm, sampleRate, stSampleRate)
 		if err != nil {
 			return
 		}
@@ -233,6 +286,20 @@ func (a *NativeAnalyzer) AppendAudio(pcm []byte, sampleRate int) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.closed {
+		return
+	}
+	if a.rt.pureEngine != nil {
+		nSamples := len(pcm) / 2
+		for i := range nSamples {
+			s := float32(int16(binary.LittleEndian.Uint16(pcm[i*2:]))) / 32768.0
+			a.samples = append(a.samples, s)
+		}
+		if len(a.samples) > stMaxSamples {
+			a.samples = append([]float32(nil), a.samples[len(a.samples)-stMaxSamples:]...)
+		}
+		return
+	}
 	if a.bufHandle == 0 {
 		return
 	}
@@ -244,6 +311,7 @@ func (a *NativeAnalyzer) AppendAudio(pcm []byte, sampleRate int) {
 func (a *NativeAnalyzer) Reset() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.samples = a.samples[:0]
 	if a.bufHandle != 0 {
 		a.rt.syms.stReset(a.bufHandle)
 	}
@@ -253,13 +321,31 @@ func (a *NativeAnalyzer) Reset() {
 func (a *NativeAnalyzer) PredictEndOfTurn(_ context.Context) (turns.TurnPrediction, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.bufHandle == 0 {
+	if a.closed {
 		return turns.TurnPrediction{}, errors.New("smartturn analyzer closed")
 	}
 	a.rt.mu.Lock()
+	closed := a.rt.closed
 	eng := a.rt.engine
+	pureEng := a.rt.pureEngine
 	a.rt.mu.Unlock()
-	if eng == 0 {
+	if closed {
+		return turns.TurnPrediction{}, errors.New("smartturn native runtime closed")
+	}
+
+	if pureEng != nil {
+		p, err := pureEng.PredictSamples(a.samples)
+		if err != nil {
+			return turns.TurnPrediction{}, err
+		}
+		prob := float64(p)
+		return turns.TurnPrediction{
+			Complete:    prob >= a.threshold,
+			Probability: prob,
+		}, nil
+	}
+
+	if a.bufHandle == 0 || eng == 0 {
 		return turns.TurnPrediction{}, errors.New("smartturn native runtime closed")
 	}
 	prob := float64(a.rt.syms.stEnginePredict(eng, a.bufHandle))

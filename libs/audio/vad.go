@@ -3,6 +3,7 @@ package audio
 import (
 	"context"
 	"math"
+	"sync"
 )
 
 // VADState represents the voice activity detection state machine.
@@ -63,6 +64,7 @@ func (e EnergyVAD) VoiceConfidence(_ context.Context, pcm []byte, _ int) (float6
 
 // VADController applies start/stop hysteresis to raw VADAnalyzer confidence scores.
 type VADController struct {
+	mu       sync.Mutex
 	analyzer VADAnalyzer
 	params   VADParams
 	state    VADState
@@ -79,31 +81,60 @@ func NewVADController(analyzer VADAnalyzer, params VADParams) *VADController {
 }
 
 // State returns the current VADState.
-func (c *VADController) State() VADState { return c.state }
+func (c *VADController) State() VADState {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.state
+}
+
+// Params returns a snapshot of the active VADParams.
+func (c *VADController) Params() VADParams {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.params
+}
+
+// SetParams dynamically updates VAD thresholds (e.g. during IVR navigation or RTVI config updates).
+func (c *VADController) SetParams(params VADParams) {
+	c.mu.Lock()
+	c.params = params
+	c.mu.Unlock()
+}
 
 // Reset restores the controller to VADStateQuiet.
 func (c *VADController) Reset() {
+	c.mu.Lock()
 	c.state = VADStateQuiet
 	c.elapsed = 0
+	c.mu.Unlock()
 }
 
 // Analyze feeds a mono PCM16 chunk and returns the updated VADState.
 func (c *VADController) Analyze(ctx context.Context, pcm []byte, sampleRate int) (VADState, error) {
+	c.mu.Lock()
 	if sampleRate <= 0 || len(pcm) < 2 {
-		return c.state, nil
+		st := c.state
+		c.mu.Unlock()
+		return st, nil
 	}
+	params := c.params
+	analyzer := c.analyzer
+	c.mu.Unlock()
+
 	chunkSecs := float64(len(pcm)/2) / float64(sampleRate)
 	vol := RMSVolume(pcm)
 
 	speaking := false
-	if vol >= c.params.MinVolume {
-		conf, err := c.analyzer.VoiceConfidence(ctx, pcm, sampleRate)
+	if vol >= params.MinVolume && analyzer != nil {
+		conf, err := analyzer.VoiceConfidence(ctx, pcm, sampleRate)
 		if err != nil {
-			return c.state, err
+			return c.State(), err
 		}
-		speaking = conf >= c.params.Confidence
+		speaking = conf >= params.Confidence
 	}
 
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	switch c.state {
 	case VADStateQuiet:
 		if speaking {

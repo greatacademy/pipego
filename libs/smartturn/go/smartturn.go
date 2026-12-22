@@ -3,6 +3,7 @@ package smartturn
 import (
 	"context"
 	_ "embed"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
@@ -18,13 +19,15 @@ import (
 //go:embed smartturn.wasm
 var smartturnWASM []byte
 
-// Runtime compiles the embedded SmartTurn WASM module once for reuse.
+// Runtime compiles the embedded SmartTurn WASM module once for reuse and pairs it
+// with the pure-Go SmartTurn v3.2 ONNX neural evaluator when embedded weights exist.
 type Runtime struct {
-	rt       wazero.Runtime
-	compiled wazero.CompiledModule
+	rt         wazero.Runtime
+	compiled   wazero.CompiledModule
+	pureEngine *PureGoEngine
 }
 
-// NewRuntime creates a SmartTurn WASM Runtime.
+// NewRuntime creates a SmartTurn WASM Runtime backed by SmartTurn v3.2 ONNX weights.
 func NewRuntime(ctx context.Context) (*Runtime, error) {
 	rt := wazero.NewRuntime(ctx)
 	compiled, err := rt.CompileModule(ctx, smartturnWASM)
@@ -32,19 +35,23 @@ func NewRuntime(ctx context.Context) (*Runtime, error) {
 		_ = rt.Close(ctx)
 		return nil, fmt.Errorf("compile smartturn.wasm: %w", err)
 	}
-	return &Runtime{rt: rt, compiled: compiled}, nil
+	eng, _ := getEmbeddedPureGoEngine()
+	return &Runtime{rt: rt, compiled: compiled, pureEngine: eng}, nil
 }
 
 // Close closes the wazero runtime.
 func (r *Runtime) Close(ctx context.Context) error { return r.rt.Close(ctx) }
 
-// Analyzer implements turns.TurnAnalyzer backed by the Rust WASM SmartTurn module.
+// Analyzer implements turns.TurnAnalyzer backed by the Rust WASM SmartTurn module
+// and SmartTurn v3.2 ONNX neural weights.
 type Analyzer struct {
-	mu        sync.Mutex
-	mod       api.Module
-	handle    uint64
-	threshold float64
-	resampler audio.Resampler
+	mu         sync.Mutex
+	mod        api.Module
+	handle     uint64
+	threshold  float64
+	resampler  audio.Resampler
+	pureEngine *PureGoEngine
+	samples    []float32
 
 	fnAlloc   api.Function
 	fnFree    api.Function
@@ -67,15 +74,16 @@ func (r *Runtime) NewAnalyzer(ctx context.Context, threshold float64, resampler 
 		return nil, fmt.Errorf("instantiate smartturn module: %w", err)
 	}
 	a := &Analyzer{
-		mod:       mod,
-		threshold: threshold,
-		resampler: resampler,
-		fnAlloc:   mod.ExportedFunction("st_alloc"),
-		fnFree:    mod.ExportedFunction("st_free"),
-		fnFreeHdl: mod.ExportedFunction("st_free_handle"),
-		fnAppend:  mod.ExportedFunction("st_append"),
-		fnReset:   mod.ExportedFunction("st_reset"),
-		fnPredict: mod.ExportedFunction("st_predict"),
+		mod:        mod,
+		threshold:  threshold,
+		resampler:  resampler,
+		pureEngine: r.pureEngine,
+		fnAlloc:    mod.ExportedFunction("st_alloc"),
+		fnFree:     mod.ExportedFunction("st_free"),
+		fnFreeHdl:  mod.ExportedFunction("st_free_handle"),
+		fnAppend:   mod.ExportedFunction("st_append"),
+		fnReset:    mod.ExportedFunction("st_reset"),
+		fnPredict:  mod.ExportedFunction("st_predict"),
 	}
 	res, err := mod.ExportedFunction("st_new").Call(ctx)
 	if err != nil {
@@ -94,6 +102,7 @@ func (a *Analyzer) Close(ctx context.Context) error {
 		_, _ = a.fnFreeHdl.Call(ctx, a.handle)
 		a.handle = 0
 	}
+	a.samples = nil
 	return a.mod.Close(ctx)
 }
 
@@ -102,8 +111,8 @@ func (a *Analyzer) AppendAudio(pcm []byte, sampleRate int) {
 	if len(pcm) == 0 {
 		return
 	}
-	if sampleRate > 0 && sampleRate != 16000 {
-		resampled, err := a.resampler.Resample(pcm, sampleRate, 16000)
+	if sampleRate > 0 && sampleRate != stSampleRate {
+		resampled, err := a.resampler.Resample(pcm, sampleRate, stSampleRate)
 		if err != nil {
 			return
 		}
@@ -115,6 +124,15 @@ func (a *Analyzer) AppendAudio(pcm []byte, sampleRate int) {
 	if a.handle == 0 {
 		return
 	}
+	nSamples := len(pcm) / 2
+	for i := range nSamples {
+		s := float32(int16(binary.LittleEndian.Uint16(pcm[i*2:]))) / 32768.0
+		a.samples = append(a.samples, s)
+	}
+	if len(a.samples) > stMaxSamples {
+		a.samples = append([]float32(nil), a.samples[len(a.samples)-stMaxSamples:]...)
+	}
+
 	res, err := a.fnAlloc.Call(ctx, uint64(len(pcm)))
 	if err != nil {
 		return
@@ -131,18 +149,44 @@ func (a *Analyzer) AppendAudio(pcm []byte, sampleRate int) {
 func (a *Analyzer) Reset() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.samples = a.samples[:0]
 	if a.handle != 0 {
 		_, _ = a.fnReset.Call(context.Background(), a.handle)
 	}
 }
 
-// PredictEndOfTurn evaluates whether the buffered user utterance is complete.
+// PredictEndOfTurn evaluates whether the buffered user utterance is complete using
+// the SmartTurn v3.2 ONNX neural model (falling back to WASM baseline only if built
+// without embedded ONNX weights).
 func (a *Analyzer) PredictEndOfTurn(ctx context.Context) (turns.TurnPrediction, error) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	if a.handle == 0 {
+		a.mu.Unlock()
 		return turns.TurnPrediction{}, errors.New("smartturn analyzer closed")
 	}
+	eng := a.pureEngine
+	var snapshot []float32
+	if eng != nil {
+		snapshot = append([]float32(nil), a.samples...)
+	}
+	a.mu.Unlock()
+
+	if eng != nil {
+		if len(snapshot) < stNFFT {
+			return turns.TurnPrediction{Complete: false, Probability: 0}, nil
+		}
+		p, err := eng.PredictSamples(snapshot)
+		if err == nil {
+			prob := float64(p)
+			return turns.TurnPrediction{
+				Complete:    prob >= a.threshold,
+				Probability: prob,
+			}, nil
+		}
+	}
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	res, err := a.fnPredict.Call(ctx, a.handle)
 	if err != nil {
 		return turns.TurnPrediction{}, err

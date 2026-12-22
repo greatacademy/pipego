@@ -1,15 +1,24 @@
 package smartturn_test
 
 import (
+	"bytes"
 	"encoding/binary"
+	"io"
 	"math"
+	"net/http"
 	"path/filepath"
 	"testing"
 
 	smartturn "github.com/greatacademy/pipego/libs/smartturn/go"
 )
 
-func TestWASMSmartTurnAnalyzer(t *testing.T) {
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestWASMSmartTurnAnalyzerAndPureGoONNXParity(t *testing.T) {
 	rt, err := smartturn.NewRuntime(t.Context())
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
@@ -22,21 +31,48 @@ func TestWASMSmartTurnAnalyzer(t *testing.T) {
 	}
 	defer func() { _ = analyzer.Close(t.Context()) }()
 
-	// Feed 1s of 16kHz silence (32,000 bytes).
-	analyzer.AppendAudio(make([]byte, 32000), 16000)
-	pred, err := analyzer.PredictEndOfTurn(t.Context())
-	if err != nil {
-		t.Fatalf("PredictEndOfTurn: %v", err)
+	// Synthesize 1s of 440Hz tone + 0.5s silence (16kHz mono PCM16).
+	pcm := make([]byte, 24000*2)
+	for i := range 16000 {
+		sample := int16(0.2 * 32767.0 * math.Sin(2*math.Pi*440*float64(i)/16000.0))
+		binary.LittleEndian.PutUint16(pcm[i*2:], uint16(sample))
 	}
-	if pred.Probability < 0 || pred.Probability > 1 {
-		t.Fatalf("probability out of range: %v", pred.Probability)
+
+	analyzer.AppendAudio(pcm, 16000)
+	predWASM, err := analyzer.PredictEndOfTurn(t.Context())
+	if err != nil {
+		t.Fatalf("PredictEndOfTurn (WASM+PureGoONNX): %v", err)
+	}
+	if predWASM.Probability < 0 || predWASM.Probability > 1 {
+		t.Fatalf("probability out of range: %v", predWASM.Probability)
+	}
+
+	// Verify NativeRuntime matches PureGoEngine neural inference within numerical tolerance.
+	rtNative, err := smartturn.NewNativeRuntime(smartturn.WithCacheDir(t.TempDir()))
+	if err != nil {
+		t.Fatalf("NewNativeRuntime: %v", err)
+	}
+	defer func() { _ = rtNative.Close() }()
+
+	anNative, err := rtNative.NewAnalyzer(0.5, nil)
+	if err != nil {
+		t.Fatalf("NewAnalyzer (native): %v", err)
+	}
+	defer func() { _ = anNative.Close() }()
+
+	anNative.AppendAudio(pcm, 16000)
+	predNative, err := anNative.PredictEndOfTurn(t.Context())
+	if err != nil {
+		t.Fatalf("PredictEndOfTurn (native): %v", err)
+	}
+	if math.Abs(predWASM.Probability-predNative.Probability) > 5e-3 {
+		t.Fatalf("pure-Go ONNX (%v) vs ORT native (%v) probability diverged", predWASM.Probability, predNative.Probability)
 	}
 	analyzer.Reset()
 }
 
 // source: tests/test_base_smart_turn_buffer.py
 func TestNativeSmartTurnONNXEmbeddedAndExternal(t *testing.T) {
-	// 1. Embedded mode: extracts embedded cdylib into cache dir and loads embedded .onnx from memory.
 	cacheDir := t.TempDir()
 	rtEmbed, err := smartturn.NewNativeRuntime(smartturn.WithCacheDir(cacheDir))
 	if err != nil {
@@ -50,7 +86,6 @@ func TestNativeSmartTurnONNXEmbeddedAndExternal(t *testing.T) {
 	}
 	defer func() { _ = anEmbed.Close() }()
 
-	// Synthesize 1s of 440Hz tone + 0.5s silence (16kHz mono PCM16).
 	pcm := make([]byte, 24000*2)
 	for i := range 16000 {
 		sample := int16(0.2 * 32767.0 * math.Sin(2*math.Pi*440*float64(i)/16000.0))
@@ -66,7 +101,7 @@ func TestNativeSmartTurnONNXEmbeddedAndExternal(t *testing.T) {
 		t.Fatalf("embedded probability out of range: %v", predEmbed.Probability)
 	}
 
-	// 2. External mode (Docker mode): explicit library path + explicit .onnx path on disk.
+	// External mode: explicit library path (when native cdylib exists) + explicit .onnx path on disk.
 	modelPath := filepath.Join("assets", "smart-turn-v3.2-cpu.onnx")
 	rtExt, err := smartturn.NewNativeRuntime(
 		smartturn.WithLibraryPath(rtEmbed.LibraryPath()),
@@ -91,6 +126,35 @@ func TestNativeSmartTurnONNXEmbeddedAndExternal(t *testing.T) {
 	if math.Abs(predEmbed.Probability-predExt.Probability) > 1e-6 {
 		t.Fatalf("embedded (%v) vs external (%v) probability mismatch", predEmbed.Probability, predExt.Probability)
 	}
-
 	anExt.Reset()
+}
+
+func TestHTTPSmartTurnAnalyzer(t *testing.T) {
+	client := &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.Header.Get("Authorization") != "Bearer test-key" {
+				t.Fatalf("unexpected Authorization header: %q", r.Header.Get("Authorization"))
+			}
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(bytes.NewReader([]byte(`{"prediction":1,"probability":0.88}`))),
+			}, nil
+		}),
+	}
+	httpAn := smartturn.NewHTTPAnalyzer(smartturn.HTTPConfig{
+		Endpoint:   "http://smartturn.internal/predict",
+		APIKey:     "test-key",
+		Threshold:  0.5,
+		HTTPClient: client,
+	})
+	httpAn.AppendAudio(make([]byte, 3200), 8000)
+	pred, err := httpAn.PredictEndOfTurn(t.Context())
+	if err != nil {
+		t.Fatalf("HTTPAnalyzer PredictEndOfTurn: %v", err)
+	}
+	if !pred.Complete || math.Abs(pred.Probability-0.88) > 1e-6 {
+		t.Fatalf("unexpected HTTP prediction: %+v", pred)
+	}
+	httpAn.Reset()
 }
