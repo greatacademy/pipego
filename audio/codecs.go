@@ -550,7 +550,7 @@ func loadOpusLib() (*opusLib, error) {
 		var handle uintptr
 		var lastErr error
 		for _, p := range candidateOpusPaths() {
-			h, err := purego.Dlopen(p, purego.RTLD_NOW|purego.RTLD_LOCAL)
+			h, err := openSharedLib(p)
 			if err == nil && h != 0 {
 				handle = h
 				break

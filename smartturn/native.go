@@ -124,7 +124,7 @@ func NewNativeRuntime(opts ...NativeOption) (*NativeRuntime, error) {
 		return &NativeRuntime{pureEngine: pureEng}, nil
 	}
 
-	handle, err := purego.Dlopen(libPath, purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	handle, err := openSharedLib(libPath)
 	if err != nil {
 		if cfg.requireNativeCDyLb {
 			return nil, fmt.Errorf("dlopen smartturn library %q: %w", libPath, err)

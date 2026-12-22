@@ -475,7 +475,7 @@ func resolveNativeLibraryPath(explicit string) (string, error) {
 }
 
 func loadNativeSymbols(libPath string) (nativeSymbols, error) {
-	handle, err := purego.Dlopen(libPath, purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	handle, err := openSharedLib(libPath)
 	if err != nil {
 		return nativeSymbols{}, fmt.Errorf("dlopen moq native library %q: %w", libPath, err)
 	}

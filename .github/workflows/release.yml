@@ -114,7 +114,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.resolve-tag.outputs.tag }}
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99
       - name: Build native cdylib bridges (smartturn, moq, daily)
         env:
           VERSION: ${{ needs.resolve-tag.outputs.tag }}

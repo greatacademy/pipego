@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99
         with:
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
@@ -27,3 +27,5 @@ jobs:
           PIPEGO_MOQ_LIB_PATH: ${{ github.workspace }}/transports/moq/rust/target/release/libpipego_moq.so
           PIPEGO_DAILY_BRIDGE_LIB_PATH: ${{ github.workspace }}/transports/daily/rust/target/release/libpipego_daily.so
         run: NX_TUI=false pnpm nx run-many -t build test lint tidy-check buf-lint
+      - name: Cross-compile CLI for Windows (CGO_ENABLED=0)
+        run: (cd cmd/pipego && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build .)

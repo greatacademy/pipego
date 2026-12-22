@@ -5,6 +5,13 @@ All notable changes to PipeGo will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.1.1] - 2026-12-22
+
+### Fixed
+- **Windows zero-CGO builds**: Added platform-specific `dlopen_{unix,windows}.go` helpers (`purego.Dlopen` on Unix, `syscall.LoadLibrary` on Windows) in `audio`, `smartturn`, `transports/daily`, and `transports/moq` so all modules and the `pipego` CLI cross-compile cleanly for `windows/amd64` with `CGO_ENABLED=0`.
+- **CLI version detection**: `pipego version` now falls back to `debug.ReadBuildInfo().Main.Version` when installed via `go install github.com/greatacademy/pipego/cmd/pipego@v0.1.1` without `-ldflags`.
+- **CI & Release pipelines**: Pinned `dtolnay/rust-toolchain@1.99` in `.github/workflows/{ci,release}.yml` to match `rust-toolchain.toml` and avoid parallel `rustup` installation races; added Windows cross-compile verification to CI; updated `scripts/release.sh push` to push the root semver tag separately so GitHub Actions reliably triggers the Release workflow.
+
 ## [v0.1.0] - 2026-12-22
 
 Initial public release of **PipeGo** — a high-concurrency, low-latency Go (`CGO_ENABLED=0`) + targeted Rust framework and runtime for real-time voice and multimodal conversational AI agents, inspired by Pipecat (`v1.19.0`) and LiveKit / LiveKit Agents (`v1.14.1` / `1.9.6`).

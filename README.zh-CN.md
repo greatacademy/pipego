@@ -8,16 +8,16 @@
 
 ```bash
 # 核心框架 + 全部 11 家 AI 服务商 + WebSocket/Daily/MoQ/Local/Avatar 传输层
-go get github.com/greatacademy/pipego@v0.1.0
+go get github.com/greatacademy/pipego@v0.1.1
 
 # 可选子模块（按需引入）
-go get github.com/greatacademy/pipego/transports/webrtc@v0.1.0
-go get github.com/greatacademy/pipego/transports/livekit@v0.1.0
-go get github.com/greatacademy/pipego/dsp@v0.1.0
-go get github.com/greatacademy/pipego/smartturn@v0.1.0
+go get github.com/greatacademy/pipego/transports/webrtc@v0.1.1
+go get github.com/greatacademy/pipego/transports/livekit@v0.1.1
+go get github.com/greatacademy/pipego/dsp@v0.1.1
+go get github.com/greatacademy/pipego/smartturn@v0.1.1
 
 # 安装 CLI 二进制（零 CGO，内置 Silero VAD WASM 与 SmartTurn v3.2 QDQ ONNX）
-go install github.com/greatacademy/pipego/cmd/pipego@v0.1.0
+go install github.com/greatacademy/pipego/cmd/pipego@v0.1.1
 ```
 
 预构建跨平台 CLI 压缩包（`linux`、`darwin`、`windows`）以及可选原生 Rust 动态库桥接（`libpipego_smartturn`、`libpipego_moq`、`libpipego_daily`）均发布在 [GitHub Releases](https://github.com/greatacademy/pipego/releases)。
