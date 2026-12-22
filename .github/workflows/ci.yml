@@ -11,10 +11,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2
-      - uses: dtolnay/rust-toolchain@1.99
-        with:
-          targets: wasm32-unknown-unknown
-          components: rustfmt, clippy
+      - name: Install pinned Rust toolchain (1.99)
+        run: |
+          rustup toolchain install 1.99 --profile default --component rustfmt --component clippy --target wasm32-unknown-unknown
+          rustup default 1.99
+          # Warm rust-toolchain.toml resolution once sequentially before Nx runs Cargo tasks in parallel.
+          (cd dsp/rust && rustc --version && cargo --version)
       - name: Build native Rust libraries for Linux CI
         run: |
           cargo build --manifest-path smartturn/rust/Cargo.toml --release --locked
