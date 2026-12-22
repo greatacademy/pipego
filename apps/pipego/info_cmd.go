@@ -124,6 +124,7 @@ var capabilityCatalog = []catalogEntry{
 	// LLM
 	{Name: "echo", Category: "llm", Description: "Built-in offline echo LLM for smoke tests & evals"},
 	{Name: "openai", Category: "llm", EnvVar: "OPENAI_API_KEY", Description: "OpenAI Chat Completions streaming LLM"},
+	{Name: "openai-responses", Category: "llm", EnvVar: "OPENAI_API_KEY", Description: "OpenAI Responses API (/v1/responses) with stateful chaining & built-in tools"},
 	{Name: "anthropic", Category: "llm", EnvVar: "ANTHROPIC_API_KEY", Description: "Anthropic Claude Messages streaming LLM"},
 	{Name: "google", Category: "llm", EnvVar: "GEMINI_API_KEY", Description: "Google Gemini streaming LLM"},
 	{Name: "bedrock", Category: "llm", EnvVar: "AWS_ACCESS_KEY_ID", Description: "AWS Bedrock ConverseStream LLM"},
@@ -157,6 +158,7 @@ var capabilityCatalog = []catalogEntry{
 	// Realtime
 	{Name: "openai", Category: "realtime", EnvVar: "OPENAI_API_KEY", Description: "OpenAI Realtime speech-to-speech WebSocket"},
 	{Name: "google", Category: "realtime", EnvVar: "GEMINI_API_KEY", Description: "Google Gemini Multimodal Live WebSocket"},
+	{Name: "azure-voice-live", Category: "realtime", EnvVar: "AZURE_VOICE_LIVE_API_KEY", Description: "Azure AI Foundry Voice Live S2S (Semantic VAD, Deep Noise Suppression, Neural HD)"},
 }
 
 func newListCmd() *cobra.Command {

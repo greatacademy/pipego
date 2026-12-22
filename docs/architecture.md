@@ -80,7 +80,7 @@ pipego/
 ├── libs/                           # All reusable SDK modules
 │   ├── proto/                      # [Go] Protobuf (edition 2023), buf config, generated types
 │   ├── frames/                     # [Go] Sealed Frame interface, multimodal/perception/VAD/IVR frames, AudioPool
-│   ├── pipeline/                   # [Go] Pipeline, BaseOutputTransport pacing, Clocks, Producer/Consumer, VideoInSampler, Delegation, Voicemail Gate, Security, Observers
+│   ├── pipeline/                   # [Go] Pipeline, BaseOutputTransport pacing, Clocks, Producer/Consumer, FileStorage, VideoInSampler, Delegation, Voicemail Gate, Security, Observers
 │   ├── bus/                        # [Go] WorkerBus, AsyncQueueBus, BridgeProcessor, UIChannel
 │   │   ├── nats/                   # [Go] Primary distributed bus (NATS Core + JetStream, K8s Drain)
 │   │   ├── valkey/                 # [Go] Secondary distributed bus (Valkey Pub/Sub)
@@ -93,7 +93,7 @@ pipego/
 │   ├── classifiers/                # [Go] LLM, Tone, Voice & 7 external Decision Classifiers
 │   ├── expressive/                 # [Go] PerceptionStore, Voice/Tone/Perception Readers, Policy & ToneTaggerProcessor
 │   ├── turns/                      # [Go] Full Start/Stop/Mute Strategy suite, SpeculationGate, EmptyUserTurnProcessor, TurnController
-│   ├── llm/                        # [Go] Context, Word-Aligned AudioContextManager, Multimodal Vision/ImageGen, Streamable HTTP + Stdio MCP, Goal IVR, FIFO BaseTTS
+│   ├── llm/                        # [Go] Context, ContextSummarizer, Word-Aligned AudioContextManager, Multimodal Vision/ImageGen, Streamable HTTP + Stdio MCP, Goal IVR, FIFO BaseTTS + TTSCache
 │   ├── flows/                      # [Go] Node/Global Tools, PostActions, ActionFunctions & Dynamic FlowManager
 │   ├── rtvi/                       # [Go] Full RTVI v1.0 protocol messages, Processor & Observer
 │   ├── otel/                       # [Go] OpenTelemetry API-only latency/TTFB/interruption observer
@@ -109,14 +109,14 @@ pipego/
 │   │   ├── whatsapp/               # Meta WhatsApp Business Calling webhook, HMAC verification, Graph API & WebRTC bridge
 │   │   └── avatar/                 # Real-time lip-synced video avatar processors (Tavus, HeyGen, LemonSlice)
 │   └── providers/                  # Independent AI provider Go modules
-│       ├── openai/                 # Chat streaming + tools, Whisper STT, ImageGen, sentence TTS, Realtime WS
+│       ├── openai/                 # Chat streaming + Responses API (/v1/responses) + tools, Whisper STT, ImageGen, sentence TTS, Realtime WS
 │       ├── anthropic/              # Claude Messages streaming + tools
 │       ├── google/                 # Gemini SSE streaming + multimodal Gemini Live WS with tool loop
 │       ├── aws/                    # Zero-SDK SigV4 Bedrock Converse LLM, Polly TTS & Transcribe STT
 │       ├── deepgram/               # Streaming WS STT + Aura TTS
 │       ├── cartesia/               # Low-latency WS TTS with native word timestamps
 │       ├── elevenlabs/             # Stream-input WS TTS with character-to-word alignment timestamps
-│       ├── azure/                  # Azure Speech REST SSML TTS + Conversation WAV STT
+│       ├── azure/                  # Azure Speech REST SSML TTS, Conversation WAV STT & Azure AI Foundry Voice Live S2S WS
 │       ├── assemblyai/             # Streaming WS STT
 │       ├── speechextra/            # Gladia, Soniox & Speechmatics STT; Fish Audio, MiniMax & Rime TTS
 │       └── openaicompat/           # 15 OpenAI-compatible presets (Groq + GroqWhisper, DeepSeek, Ollama, OpenRouter, xAI, Mistral, Together, Cerebras, Fireworks, Qwen, SambaNova, Perplexity, Nebius, Novita, Baseten)

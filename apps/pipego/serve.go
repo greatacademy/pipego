@@ -141,6 +141,12 @@ func buildLLM(cfg BotConfig) (pipeline.Processor, error) {
 		}), nil
 	case "openai":
 		return openai.NewLLMService(openai.LLMConfig{APIKey: os.Getenv("OPENAI_API_KEY"), Model: cfg.Model}), nil
+	case "openai-responses", "responses":
+		return openai.NewResponsesLLMService(openai.ResponsesConfig{
+			APIKey:         os.Getenv("OPENAI_API_KEY"),
+			Model:          cfg.Model,
+			ChainResponses: true,
+		}), nil
 	case "anthropic":
 		return anthropic.NewLLMService(anthropic.Config{APIKey: os.Getenv("ANTHROPIC_API_KEY"), Model: cfg.Model}), nil
 	case "google", "gemini":
@@ -273,6 +279,20 @@ func buildRealtime(cfg BotConfig, lctx *llm.Context) (pipeline.Processor, error)
 			SystemInstruction: cfg.SystemPrompt,
 			Context:           lctx,
 		}), nil
+	case "azure", "azure-voice-live", "voice-live":
+		var voice *azure.VoiceLiveVoice
+		if cfg.Voice != "" {
+			voice = &azure.VoiceLiveVoice{Name: cfg.Voice}
+		}
+		return azure.NewVoiceLiveService(azure.VoiceLiveConfig{
+			Endpoint:     os.Getenv("AZURE_VOICE_LIVE_ENDPOINT"),
+			APIKey:       os.Getenv("AZURE_VOICE_LIVE_API_KEY"),
+			BearerToken:  os.Getenv("AZURE_VOICE_LIVE_TOKEN"),
+			Model:        cfg.Model,
+			Voice:        voice,
+			Instructions: cfg.SystemPrompt,
+			Context:      lctx,
+		})
 	default:
 		return nil, fmt.Errorf("unsupported realtime provider %q", cfg.RealtimeProvider)
 	}
@@ -488,8 +508,16 @@ func NewServeHandlerWithHealth(cfg BotConfig, health *worker.WorkerHealth) (http
 		}
 		_ = p.Stop(context.Background())
 	})
+	var fileStorage pipeline.FileStorage
+	if strings.TrimSpace(cfg.UploadsDir) != "" {
+		st, err := pipeline.NewLocalFileStorage(cfg.UploadsDir, pipeline.DefaultMaxUploadBytes)
+		if err != nil {
+			return nil, fmt.Errorf("init uploads storage: %w", err)
+		}
+		fileStorage = st
+	}
 	webrtcHandler.RegisterRoutes(mux)
-	registerStartRoutes(mux, cfg, webrtcHandler)
+	registerStartRoutes(mux, cfg, webrtcHandler, fileStorage)
 
 	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
 		ser, err := buildSerializer(cfg.Transport)
@@ -622,14 +650,14 @@ func runAgentWithConfig(ctx context.Context, cfg BotConfig) error {
 }
 
 func bindBotFlags(cmd *cobra.Command) func(cmd *cobra.Command) (BotConfig, error) {
-	var configPath, addr, mode, realtimeProv, transport, sttProv, llmProv, ttsProv, model, voice, recordDir string
+	var configPath, addr, mode, realtimeProv, transport, sttProv, llmProv, ttsProv, model, voice, recordDir, uploadsDir string
 	var vadEnabled, smartTurnEnabled, falseInterruption, streamPacer, redactPII bool
 	var drainTimeoutSec int
 
 	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to bot YAML, TOML, or JSON configuration file")
 	cmd.Flags().StringVar(&addr, "addr", "", "HTTP listen address (default :7860)")
 	cmd.Flags().StringVar(&mode, "mode", "", "Agent pipeline mode: cascade (STT+LLM+TTS) or realtime (speech-to-speech)")
-	cmd.Flags().StringVar(&realtimeProv, "realtime", "", "Realtime provider when --mode=realtime (openai, google)")
+	cmd.Flags().StringVar(&realtimeProv, "realtime", "", "Realtime provider when --mode=realtime (openai, google, azure-voice-live)")
 	cmd.Flags().StringVar(&transport, "transport", "", "Transport (run `pipego list transports` for all supported options)")
 	cmd.Flags().StringVar(&sttProv, "stt", "", "STT provider (run `pipego list stt` for all supported options)")
 	cmd.Flags().StringVar(&llmProv, "llm", "", "LLM provider (run `pipego list llm` for all supported options)")
@@ -641,6 +669,7 @@ func bindBotFlags(cmd *cobra.Command) func(cmd *cobra.Command) (BotConfig, error
 	cmd.Flags().BoolVar(&falseInterruption, "false-interruption", false, "Enable false-interruption pause/resume and backchannel boundary guard")
 	cmd.Flags().BoolVar(&streamPacer, "stream-pacer", false, "Enable audio-budget TTS SentenceStreamPacer")
 	cmd.Flags().StringVar(&recordDir, "record-dir", "", "Directory to export per-session SessionReport JSON files")
+	cmd.Flags().StringVar(&uploadsDir, "uploads-dir", "", "Directory to persist session-scoped client file uploads (/sessions/{id}/files)")
 	cmd.Flags().BoolVar(&redactPII, "redact-pii", false, "Redact emails, phone numbers, SSNs, and card numbers in exported SessionReports")
 	cmd.Flags().IntVar(&drainTimeoutSec, "drain-timeout", 0, "Graceful shutdown drain timeout in seconds (default 15)")
 
@@ -678,6 +707,9 @@ func bindBotFlags(cmd *cobra.Command) func(cmd *cobra.Command) (BotConfig, error
 		}
 		if recordDir != "" {
 			cfg.RecordDir = recordDir
+		}
+		if uploadsDir != "" {
+			cfg.UploadsDir = uploadsDir
 		}
 		if cmd.Flags().Changed("vad") {
 			cfg.VADEnabled = vadEnabled

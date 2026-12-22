@@ -80,7 +80,7 @@ pipego/
 ├── libs/                           # 所有可复用 SDK 模块
 │   ├── proto/                      # [Go] Protobuf（edition 2023）、buf 配置与生成代码
 │   ├── frames/                     # [Go] 封闭 Frame 接口、多模态/感知/VAD/IVR 帧体系、AudioPool
-│   ├── pipeline/                   # [Go] Pipeline、BaseOutputTransport 节拍器、时钟、Producer/Consumer、视频抽帧、预测委托、门控语音信箱、安全组件与观测器
+│   ├── pipeline/                   # [Go] Pipeline、BaseOutputTransport 节拍器、时钟、Producer/Consumer、FileStorage、视频抽帧、预测委托、门控语音信箱、安全组件与观测器
 │   ├── bus/                        # [Go] WorkerBus、AsyncQueueBus、BridgeProcessor、UIChannel
 │   │   ├── nats/                   # [Go] 分布式总线首选（NATS Core + JetStream，支持 K8s Drain）
 │   │   ├── valkey/                 # [Go] 分布式总线次选（Valkey Pub/Sub）
@@ -93,7 +93,7 @@ pipego/
 │   ├── classifiers/                # [Go] LLM、Tone、Voice 及 7 种外部轮次/响应决策分类器
 │   ├── expressive/                 # [Go] PerceptionStore、Voice/Tone/Perception 读取器、策略与 ToneTaggerProcessor
 │   ├── turns/                      # [Go] 全套启停/静音策略、SpeculationGate、EmptyUserTurnProcessor、TurnController
-│   ├── llm/                        # [Go] Context、词级已播时长打断截断、多模态视觉/生图、Streamable HTTP + Stdio MCP、目标 IVR、FIFO BaseTTS
+│   ├── llm/                        # [Go] Context、ContextSummarizer、词级已播时长打断截断、多模态视觉/生图、Streamable HTTP + Stdio MCP、目标 IVR、FIFO BaseTTS 与 TTSCache
 │   ├── flows/                      # [Go] 节点局部/全局工具管理、PostActions、ActionFunction 与动态节点流引擎
 │   ├── rtvi/                       # [Go] RTVI v1.0 全量协议消息、Processor 与 Observer
 │   ├── otel/                       # [Go] OpenTelemetry API-only 延迟/TTFB/打断观测器
@@ -109,14 +109,14 @@ pipego/
 │   │   ├── whatsapp/               # Meta WhatsApp Business Calling Webhook、HMAC 验签、Graph API 与 WebRTC 桥接
 │   │   └── avatar/                 # 实时口型同步数字人处理器（Tavus、HeyGen、LemonSlice）
 │   └── providers/                  # 独立 AI 服务商 Go 模块
-│       ├── openai/                 # Chat 流式 + 工具、Whisper STT、ImageGen、分句 TTS、Realtime WS
+│       ├── openai/                 # Chat 流式 + Responses API（/v1/responses）+ 工具、Whisper STT、ImageGen、分句 TTS、Realtime WS
 │       ├── anthropic/              # Claude Messages 流式 + 工具调用
 │       ├── google/                 # Gemini SSE 流式 + 多模态 Gemini Live WS（含工具循环与重连）
 │       ├── aws/                    # 零 SDK SigV4 Bedrock Converse LLM、Polly TTS 与 Transcribe STT
 │       ├── deepgram/               # 流式 WS STT + Aura TTS
 │       ├── cartesia/               # 低延迟 WS TTS（原生词级时间戳）
 │       ├── elevenlabs/             # Stream-input WS TTS（字符到词级对齐时间戳）
-│       ├── azure/                  # Azure Speech REST SSML TTS + 会话 WAV STT
+│       ├── azure/                  # Azure Speech REST SSML TTS、会话 WAV STT 与 Azure AI Foundry Voice Live 实时语音 WS
 │       ├── assemblyai/             # 流式 WS STT
 │       ├── speechextra/            # Gladia、Soniox、Speechmatics STT 与 Fish Audio、MiniMax、Rime TTS
 │       └── openaicompat/           # 15 家 OpenAI 兼容预设（Groq + GroqWhisper、DeepSeek、Ollama、OpenRouter、xAI、Mistral、Together、Cerebras、Fireworks、Qwen、SambaNova、Perplexity、Nebius、Novita、Baseten）
