@@ -48,6 +48,7 @@ type Message struct {
 	Target    string // empty means broadcast to all subscribers
 	JobID     string
 	JobName   string
+	Attempt   int64 // monotonic cross-node attempt fence for job retries
 	LocalOnly bool
 	Timestamp time.Time
 	Payload   any

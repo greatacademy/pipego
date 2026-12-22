@@ -38,6 +38,7 @@ type BaseOutputTransport struct {
 	mu          sync.Mutex
 	audioBuf    []byte
 	speaking    bool
+	paused      bool
 	notifyCh    chan struct{}
 	paceCancel  context.CancelFunc
 	playedBytes atomic.Int64
@@ -105,6 +106,48 @@ func (ot *BaseOutputTransport) BufferedBytes() int {
 	ot.mu.Lock()
 	defer ot.mu.Unlock()
 	return len(ot.audioBuf)
+}
+
+// RemainingAudioDuration returns the estimated playback duration of queued but
+// not-yet-transmitted audio, used by audio-budget TTS pacers (e.g. SentenceStreamPacer).
+func (ot *BaseOutputTransport) RemainingAudioDuration() time.Duration {
+	bytesPerSec := int64(ot.cfg.SampleRate * ot.cfg.NumChannels * 2)
+	if bytesPerSec <= 0 {
+		return 0
+	}
+	return time.Duration(ot.BufferedBytes()) * time.Second / time.Duration(bytesPerSec)
+}
+
+// PausePlayback suspends audio transmission while keeping buffered audio intact so
+// playback can resume seamlessly if a tentative interruption turns out to be false.
+func (ot *BaseOutputTransport) PausePlayback() {
+	ot.mu.Lock()
+	ot.paused = true
+	ot.mu.Unlock()
+}
+
+// ResumePlayback resumes audio transmission after PausePlayback.
+func (ot *BaseOutputTransport) ResumePlayback() {
+	ot.mu.Lock()
+	ot.paused = false
+	ot.mu.Unlock()
+	select {
+	case ot.notifyCh <- struct{}{}:
+	default:
+	}
+}
+
+// IsPaused reports whether playback is currently paused for tentative interruption detection.
+func (ot *BaseOutputTransport) IsPaused() bool {
+	ot.mu.Lock()
+	defer ot.mu.Unlock()
+	return ot.paused
+}
+
+// FlushPlayback atomically clears queued unplayed audio and emits BotStoppedSpeakingFrame
+// if the bot was speaking.
+func (ot *BaseOutputTransport) FlushPlayback(ctx context.Context) {
+	ot.flushPlayback(ctx)
 }
 
 // PlayedDuration returns the cumulative duration of audio actually transmitted
@@ -206,6 +249,7 @@ func (ot *BaseOutputTransport) enqueueAudio(pcm []byte, sampleRate int) {
 func (ot *BaseOutputTransport) flushPlayback(ctx context.Context) {
 	ot.mu.Lock()
 	ot.audioBuf = ot.audioBuf[:0]
+	ot.paused = false
 	wasSpeaking := ot.speaking
 	ot.speaking = false
 	ot.mu.Unlock()
@@ -239,6 +283,10 @@ func (ot *BaseOutputTransport) paceLoop(ctx context.Context) {
 			return
 		case <-ticker.C:
 			ot.mu.Lock()
+			if ot.paused {
+				ot.mu.Unlock()
+				continue
+			}
 			if len(ot.audioBuf) == 0 {
 				wasSpeaking := ot.speaking
 				ot.mu.Unlock()

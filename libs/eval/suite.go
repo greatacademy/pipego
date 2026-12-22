@@ -76,14 +76,14 @@ type ConversationEntry struct {
 // transcriptions and assistant responses into a JSON-serializable transcript.
 type ConversationRecorder struct {
 	mu      sync.Mutex
-	seen    map[uint64]struct{}
+	seen    *pipeline.BoundedSet[uint64]
 	botBuf  strings.Builder
 	entries []ConversationEntry
 }
 
 // NewConversationRecorder creates a ConversationRecorder observer.
 func NewConversationRecorder() *ConversationRecorder {
-	return &ConversationRecorder{seen: make(map[uint64]struct{})}
+	return &ConversationRecorder{seen: pipeline.NewBoundedSet[uint64](4096)}
 }
 
 // OnProcessFrame ignores process events (records on push).
@@ -94,12 +94,11 @@ func (r *ConversationRecorder) OnPushFrame(ev pipeline.FrameEvent) {
 	if ev.Frame == nil {
 		return
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if _, dup := r.seen[ev.Frame.ID()]; dup {
+	if !r.seen.Add(ev.Frame.ID()) {
 		return
 	}
-	r.seen[ev.Frame.ID()] = struct{}{}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 
 	switch f := ev.Frame.(type) {
 	case *frames.TranscriptionFrame:

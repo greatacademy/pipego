@@ -29,10 +29,11 @@ type Bus struct {
 }
 
 type natsSub struct {
-	name    string
-	handler bus.Handler
-	sub     *nats.Subscription
-	bsub    *nats.Subscription
+	name       string
+	queueGroup string
+	handler    bus.Handler
+	sub        *nats.Subscription
+	bsub       *nats.Subscription
 }
 
 // New creates a NATS Bus. Call Start to connect.
@@ -111,10 +112,17 @@ func (b *Bus) Publish(ctx context.Context, msg bus.Message) error {
 
 // Subscribe subscribes worker name to both its targeted subject and the broadcast subject.
 func (b *Bus) Subscribe(name string, handler bus.Handler) func() {
+	return b.SubscribeQueue(name, "", handler)
+}
+
+// SubscribeQueue subscribes worker name to its targeted subject using a NATS
+// Queue Group when queueGroup is non-empty, enabling load-balanced horizontal
+// worker pools where only one healthy replica processes each incoming job.
+func (b *Bus) SubscribeQueue(name, queueGroup string, handler bus.Handler) func() {
 	b.mu.Lock()
 	b.next++
 	id := b.next
-	ns := &natsSub{name: name, handler: handler}
+	ns := &natsSub{name: name, queueGroup: queueGroup, handler: handler}
 	b.subs[id] = ns
 	if b.conn != nil {
 		_ = b.attachLocked(ns)
@@ -139,7 +147,7 @@ func (b *Bus) Subscribe(name string, handler bus.Handler) func() {
 
 func (b *Bus) attachLocked(ns *natsSub) error {
 	deliver := func(m *nats.Msg) {
-		msg, err := bus.DecodeMessage(m.Data)
+		msg, err := bus.DecodeMessageBounded(m.Data, bus.DefaultDecodeBudget())
 		if err != nil {
 			return
 		}
@@ -148,7 +156,16 @@ func (b *Bus) attachLocked(ns *natsSub) error {
 		}
 		_ = ns.handler(context.Background(), msg)
 	}
-	sub, err := b.conn.Subscribe(fmt.Sprintf("%s.worker.%s", b.cfg.SubjectPrefix, ns.name), deliver)
+	targetSubj := fmt.Sprintf("%s.worker.%s", b.cfg.SubjectPrefix, ns.name)
+	var (
+		sub *nats.Subscription
+		err error
+	)
+	if ns.queueGroup != "" {
+		sub, err = b.conn.QueueSubscribe(targetSubj, ns.queueGroup, deliver)
+	} else {
+		sub, err = b.conn.Subscribe(targetSubj, deliver)
+	}
 	if err != nil {
 		return err
 	}

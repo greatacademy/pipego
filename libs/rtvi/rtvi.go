@@ -453,7 +453,7 @@ func decodeMessage(raw any) (Message, bool) {
 // events into outgoing RTVI Messages delivered to send.
 type Observer struct {
 	mu      sync.Mutex
-	seen    map[uint64]struct{}
+	seen    *pipeline.BoundedSet[uint64]
 	botText string
 	send    func(Message)
 }
@@ -461,7 +461,7 @@ type Observer struct {
 // NewObserver creates an RTVIObserver that invokes send for each outgoing RTVI event.
 func NewObserver(send func(Message)) *Observer {
 	return &Observer{
-		seen: make(map[uint64]struct{}),
+		seen: pipeline.NewBoundedSet[uint64](4096),
 		send: send,
 	}
 }
@@ -474,13 +474,9 @@ func (o *Observer) OnPushFrame(ev pipeline.FrameEvent) {
 	if ev.Frame == nil || o.send == nil {
 		return
 	}
-	o.mu.Lock()
-	if _, dup := o.seen[ev.Frame.ID()]; dup {
-		o.mu.Unlock()
+	if !o.seen.Add(ev.Frame.ID()) {
 		return
 	}
-	o.seen[ev.Frame.ID()] = struct{}{}
-	o.mu.Unlock()
 
 	switch f := ev.Frame.(type) {
 	case *frames.UserStartedSpeakingFrame:
