@@ -107,7 +107,7 @@ jobs:
           - runner: ubuntu-24.04-arm
             os_label: linux_arm64
             lib_ext: so
-          - runner: macos-15
+          - runner: macos-latest
             os_label: darwin_arm64
             lib_ext: dylib
     steps:
