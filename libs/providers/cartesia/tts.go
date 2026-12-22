@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,6 +15,7 @@ import (
 	ws "github.com/coder/websocket"
 
 	"github.com/greatacademy/pipego/libs/frames"
+	"github.com/greatacademy/pipego/libs/llm"
 	"github.com/greatacademy/pipego/libs/pipeline"
 )
 
@@ -26,11 +28,14 @@ type TTSConfig struct {
 	URL               string
 	KeepaliveInterval time.Duration
 	ReconnectBackoff  time.Duration
+	DisableTimestamps bool
+	ExpressionAdapter *llm.ExpressionAdapter
+	TextTransform     func(string) string
 }
 
-// TTSService streams text to Cartesia over WebSocket and emits TTSAudioRawFrames,
-// supporting context cancellation on InterruptionFrame, keepalive pings, and
-// exponential-backoff WebSocket reconnection.
+// TTSService streams sentence-segmented text to Cartesia over WebSocket, emits
+// TTSAudioRawFrames and native word-aligned TTSWordTimestampsFrames, and supports
+// context cancellation on InterruptionFrame, keepalive pings, and auto-reconnection.
 type TTSService struct {
 	*pipeline.BaseProcessor
 	cfg        TTSConfig
@@ -39,6 +44,7 @@ type TTSService struct {
 	readCancel context.CancelFunc
 	contextID  string
 	ctxSeq     atomic.Uint64
+	sentBuf    strings.Builder
 }
 
 // NewTTSService creates a Cartesia TTSService processor.
@@ -55,8 +61,17 @@ func NewTTSService(cfg TTSConfig) *TTSService {
 	if cfg.ReconnectBackoff <= 0 {
 		cfg.ReconnectBackoff = 100 * time.Millisecond
 	}
+	if cfg.ExpressionAdapter == nil {
+		cfg.ExpressionAdapter = llm.NewCartesiaExpressionAdapter()
+	}
 	if cfg.URL == "" {
-		cfg.URL = "wss://api.cartesia.ai/tts/websocket?cartesia_version=2025-04-16"
+		u := url.URL{
+			Scheme:   "wss",
+			Host:     "api.cartesia.ai",
+			Path:     "/tts/websocket",
+			RawQuery: "cartesia_version=2025-04-16",
+		}
+		cfg.URL = u.String()
 	}
 	s := &TTSService{cfg: cfg, contextID: "ctx-1"}
 	s.ctxSeq.Store(1)
@@ -119,11 +134,13 @@ func (s *TTSService) handleFrame(ctx context.Context, frame frames.Frame, dir pi
 	if dir != pipeline.Downstream {
 		return s.PushFrame(ctx, frame, dir)
 	}
-	if _, ok := frame.(*frames.InterruptionFrame); ok {
+	switch f := frame.(type) {
+	case *frames.InterruptionFrame:
 		s.mu.Lock()
 		conn := s.conn
 		oldCtx := s.contextID
 		s.contextID = fmt.Sprintf("ctx-%d", s.ctxSeq.Add(1))
+		s.sentBuf.Reset()
 		s.mu.Unlock()
 		if conn != nil && oldCtx != "" {
 			cancelMsg, _ := json.Marshal(map[string]any{
@@ -133,20 +150,74 @@ func (s *TTSService) handleFrame(ctx context.Context, frame frames.Frame, dir pi
 			_ = conn.Write(ctx, ws.MessageText, cancelMsg)
 		}
 		return s.PushFrame(ctx, frame, dir)
-	}
 
-	var text string
-	switch f := frame.(type) {
 	case *frames.TTSSpeakFrame:
-		text = f.Text
+		return s.sendTranscript(ctx, f.Text, false)
+
 	case *frames.LLMTextFrame:
-		if !f.SkipTTS {
-			text = f.Text
+		if f.SkipTTS {
+			return s.PushFrame(ctx, frame, dir)
 		}
+		for _, sent := range s.pushToken(f.Text) {
+			if err := s.sendTranscript(ctx, sent, true); err != nil {
+				return err
+			}
+		}
+		return nil
+
+	case *frames.LLMFullResponseEndFrame:
+		if rem := s.flushSentBuf(); rem != "" {
+			if err := s.sendTranscript(ctx, rem, false); err != nil {
+				return err
+			}
+		}
+		return s.PushFrame(ctx, frame, dir)
+
 	default:
 		return s.PushFrame(ctx, frame, dir)
 	}
-	if strings.TrimSpace(text) == "" {
+}
+
+func (s *TTSService) pushToken(tok string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sentBuf.WriteString(tok)
+	var out []string
+	for {
+		cur := s.sentBuf.String()
+		idx := llm.FindSentenceBoundary(cur)
+		if idx < 0 {
+			break
+		}
+		sent := strings.TrimSpace(cur[:idx])
+		rest := cur[idx:]
+		s.sentBuf.Reset()
+		s.sentBuf.WriteString(rest)
+		if sent != "" {
+			out = append(out, sent)
+		}
+	}
+	return out
+}
+
+func (s *TTSService) flushSentBuf() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rem := strings.TrimSpace(s.sentBuf.String())
+	s.sentBuf.Reset()
+	return rem
+}
+
+func (s *TTSService) sendTranscript(ctx context.Context, raw string, cont bool) error {
+	text := raw
+	if s.cfg.ExpressionAdapter != nil {
+		text = s.cfg.ExpressionAdapter.Format(text)
+	}
+	if s.cfg.TextTransform != nil {
+		text = s.cfg.TextTransform(text)
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
 		return nil
 	}
 
@@ -157,11 +228,14 @@ func (s *TTSService) handleFrame(ctx context.Context, frame frames.Frame, dir pi
 	if conn == nil {
 		return nil
 	}
+	_ = s.PushFrame(ctx, frames.NewTTSTextFrame(raw), pipeline.Downstream)
 	req, err := json.Marshal(map[string]any{
-		"context_id": ctxID,
-		"model_id":   s.cfg.ModelID,
-		"transcript": text,
-		"voice":      map[string]string{"mode": "id", "id": s.cfg.VoiceID},
+		"context_id":     ctxID,
+		"model_id":       s.cfg.ModelID,
+		"transcript":     text,
+		"continue":       cont,
+		"add_timestamps": !s.cfg.DisableTimestamps,
+		"voice":          map[string]string{"mode": "id", "id": s.cfg.VoiceID},
 		"output_format": map[string]any{
 			"container":   "raw",
 			"encoding":    "pcm_s16le",
@@ -217,10 +291,7 @@ func (s *TTSService) reconnect(ctx context.Context) *ws.Conn {
 			}
 			return conn
 		}
-		backoff *= 2
-		if backoff > 2*time.Second {
-			backoff = 2 * time.Second
-		}
+		backoff = min(2*time.Second, backoff*2)
 	}
 }
 
@@ -234,19 +305,21 @@ func (s *TTSService) readLoop(ctx context.Context) {
 		}
 		_, data, err := conn.Read(ctx)
 		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			if s.reconnect(ctx) == nil {
+			if ctx.Err() != nil || s.reconnect(ctx) == nil {
 				return
 			}
 			continue
 		}
 		var ev struct {
-			Type      string `json:"type"`
-			ContextID string `json:"context_id"`
-			Data      string `json:"data"`
-			Done      bool   `json:"done"`
+			Type           string `json:"type"`
+			ContextID      string `json:"context_id"`
+			Data           string `json:"data"`
+			Done           bool   `json:"done"`
+			WordTimestamps *struct {
+				Words []string  `json:"words"`
+				Start []float64 `json:"start"`
+				End   []float64 `json:"end"`
+			} `json:"word_timestamps"`
 		}
 		if json.Unmarshal(data, &ev) != nil {
 			continue
@@ -255,7 +328,21 @@ func (s *TTSService) readLoop(ctx context.Context) {
 		curCtx := s.contextID
 		s.mu.Unlock()
 		if ev.ContextID != "" && ev.ContextID != curCtx {
-			continue // drop stale chunks from cancelled context
+			continue
+		}
+		if ev.Type == "timestamps" && ev.WordTimestamps != nil && len(ev.WordTimestamps.Words) > 0 {
+			wts := make([]frames.TTSWordTimestamp, 0, len(ev.WordTimestamps.Words))
+			for i, w := range ev.WordTimestamps.Words {
+				var st, en time.Duration
+				if i < len(ev.WordTimestamps.Start) {
+					st = time.Duration(ev.WordTimestamps.Start[i] * float64(time.Second))
+				}
+				if i < len(ev.WordTimestamps.End) {
+					en = time.Duration(ev.WordTimestamps.End[i] * float64(time.Second))
+				}
+				wts = append(wts, frames.TTSWordTimestamp{Word: w, Start: st, End: en})
+			}
+			_ = s.PushFrame(ctx, frames.NewTTSWordTimestampsFrame(ev.ContextID, wts...), pipeline.Downstream)
 		}
 		if ev.Type == "chunk" && ev.Data != "" {
 			if pcm, err := base64.StdEncoding.DecodeString(ev.Data); err == nil {

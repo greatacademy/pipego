@@ -2,7 +2,7 @@ package openaicompat
 
 import "github.com/greatacademy/pipego/libs/providers/openai"
 
-// Provider presets for OpenAI-compatible chat completion APIs.
+// Provider presets for OpenAI-compatible chat completion and Whisper STT APIs.
 const (
 	BaseURLGroq       = "https://api.groq.com/openai/v1"
 	BaseURLDeepSeek   = "https://api.deepseek.com/v1"
@@ -14,6 +14,11 @@ const (
 	BaseURLCerebras   = "https://api.cerebras.ai/v1"
 	BaseURLFireworks  = "https://api.fireworks.ai/inference/v1"
 	BaseURLQwen       = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+	BaseURLSambaNova  = "https://api.sambanova.ai/v1"
+	BaseURLPerplexity = "https://api.perplexity.ai"
+	BaseURLNebius     = "https://api.studio.nebius.ai/v1"
+	BaseURLNovita     = "https://api.novita.ai/v3/openai"
+	BaseURLBaseten    = "https://inference.baseten.co/v1"
 )
 
 func withDefaults(cfg openai.LLMConfig, defaultURL, defaultModel string) *openai.LLMService {
@@ -29,6 +34,17 @@ func withDefaults(cfg openai.LLMConfig, defaultURL, defaultModel string) *openai
 // NewGroq creates an LLMService targeting Groq Cloud.
 func NewGroq(cfg openai.LLMConfig) *openai.LLMService {
 	return withDefaults(cfg, BaseURLGroq, "llama-3.3-70b-versatile")
+}
+
+// NewGroqWhisperSTT creates a fast Whisper STT service targeting Groq Cloud's /audio/transcriptions endpoint.
+func NewGroqWhisperSTT(cfg openai.WhisperSTTConfig) *openai.WhisperSTTService {
+	if cfg.BaseURL == "" {
+		cfg.BaseURL = BaseURLGroq
+	}
+	if cfg.Model == "" {
+		cfg.Model = "whisper-large-v3-turbo"
+	}
+	return openai.NewWhisperSTTService(cfg)
 }
 
 // NewDeepSeek creates an LLMService targeting DeepSeek API.
@@ -74,4 +90,29 @@ func NewFireworks(cfg openai.LLMConfig) *openai.LLMService {
 // NewQwen creates an LLMService targeting Alibaba DashScope Qwen.
 func NewQwen(cfg openai.LLMConfig) *openai.LLMService {
 	return withDefaults(cfg, BaseURLQwen, "qwen-plus")
+}
+
+// NewSambaNova creates an LLMService targeting SambaNova Cloud.
+func NewSambaNova(cfg openai.LLMConfig) *openai.LLMService {
+	return withDefaults(cfg, BaseURLSambaNova, "Meta-Llama-3.3-70B-Instruct")
+}
+
+// NewPerplexity creates an LLMService targeting Perplexity Sonar API.
+func NewPerplexity(cfg openai.LLMConfig) *openai.LLMService {
+	return withDefaults(cfg, BaseURLPerplexity, "sonar-pro")
+}
+
+// NewNebius creates an LLMService targeting Nebius AI Studio.
+func NewNebius(cfg openai.LLMConfig) *openai.LLMService {
+	return withDefaults(cfg, BaseURLNebius, "meta-llama/Llama-3.3-70B-Instruct")
+}
+
+// NewNovita creates an LLMService targeting Novita AI.
+func NewNovita(cfg openai.LLMConfig) *openai.LLMService {
+	return withDefaults(cfg, BaseURLNovita, "meta-llama/llama-3.3-70b-instruct")
+}
+
+// NewBaseten creates an LLMService targeting Baseten Model APIs.
+func NewBaseten(cfg openai.LLMConfig) *openai.LLMService {
+	return withDefaults(cfg, BaseURLBaseten, "deepseek-ai/DeepSeek-V3")
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -13,6 +14,7 @@ import (
 	ws "github.com/coder/websocket"
 
 	"github.com/greatacademy/pipego/libs/frames"
+	"github.com/greatacademy/pipego/libs/llm"
 	"github.com/greatacademy/pipego/libs/pipeline"
 )
 
@@ -25,16 +27,21 @@ type TTSConfig struct {
 	URL               string
 	KeepaliveInterval time.Duration
 	ReconnectBackoff  time.Duration
+	ExpressionAdapter *llm.ExpressionAdapter
+	TextTransform     func(string) string
 }
 
-// TTSService streams text to ElevenLabs stream-input WebSocket and emits TTSAudioRawFrames,
-// supporting keepalive, InterruptionFrame flush/reset, and exponential-backoff reconnection.
+// TTSService streams sentence-segmented text to ElevenLabs stream-input WebSocket,
+// emits TTSAudioRawFrames and word-aligned TTSWordTimestampsFrames (parsed from
+// ElevenLabs character alignment payloads), and supports keepalive, InterruptionFrame
+// flush/reset, and exponential-backoff reconnection.
 type TTSService struct {
 	*pipeline.BaseProcessor
 	cfg        TTSConfig
 	mu         sync.Mutex
 	conn       *ws.Conn
 	readCancel context.CancelFunc
+	sentBuf    strings.Builder
 }
 
 // NewTTSService creates an ElevenLabs TTSService processor.
@@ -51,11 +58,17 @@ func NewTTSService(cfg TTSConfig) *TTSService {
 	if cfg.ReconnectBackoff <= 0 {
 		cfg.ReconnectBackoff = 100 * time.Millisecond
 	}
+	if cfg.ExpressionAdapter == nil {
+		cfg.ExpressionAdapter = llm.NewElevenLabsExpressionAdapter()
+	}
 	if cfg.URL == "" {
-		cfg.URL = fmt.Sprintf(
-			"wss://api.elevenlabs.io/v1/text-to-speech/%s/stream-input?model_id=%s&output_format=pcm_%d",
-			cfg.VoiceID, cfg.ModelID, cfg.SampleRate,
-		)
+		u := url.URL{
+			Scheme:   "wss",
+			Host:     "api.elevenlabs.io",
+			Path:     fmt.Sprintf("/v1/text-to-speech/%s/stream-input", cfg.VoiceID),
+			RawQuery: fmt.Sprintf("model_id=%s&output_format=pcm_%d", url.QueryEscape(cfg.ModelID), cfg.SampleRate),
+		}
+		cfg.URL = u.String()
 	}
 	s := &TTSService{cfg: cfg}
 	s.BaseProcessor = pipeline.NewBaseProcessor("ElevenLabsTTSService", s.handleFrame)
@@ -123,28 +136,84 @@ func (s *TTSService) handleFrame(ctx context.Context, frame frames.Frame, dir pi
 	if dir != pipeline.Downstream {
 		return s.PushFrame(ctx, frame, dir)
 	}
-	if _, ok := frame.(*frames.InterruptionFrame); ok {
-		// Close current stream so readLoop reconnects with a fresh BOS.
+	switch f := frame.(type) {
+	case *frames.InterruptionFrame:
 		s.mu.Lock()
 		conn := s.conn
+		s.sentBuf.Reset()
 		s.mu.Unlock()
 		if conn != nil {
 			_ = conn.Close(ws.StatusNormalClosure, "interrupted")
 		}
 		return s.PushFrame(ctx, frame, dir)
-	}
-	var text string
-	switch f := frame.(type) {
+
 	case *frames.TTSSpeakFrame:
-		text = f.Text
+		return s.sendSentence(ctx, f.Text)
+
 	case *frames.LLMTextFrame:
-		if !f.SkipTTS {
-			text = f.Text
+		if f.SkipTTS {
+			return s.PushFrame(ctx, frame, dir)
 		}
+		for _, sent := range s.pushToken(f.Text) {
+			if err := s.sendSentence(ctx, sent); err != nil {
+				return err
+			}
+		}
+		return nil
+
+	case *frames.LLMFullResponseEndFrame:
+		if rem := s.flushSentBuf(); rem != "" {
+			if err := s.sendSentence(ctx, rem); err != nil {
+				return err
+			}
+		}
+		return s.PushFrame(ctx, frame, dir)
+
 	default:
 		return s.PushFrame(ctx, frame, dir)
 	}
-	if strings.TrimSpace(text) == "" {
+}
+
+func (s *TTSService) pushToken(tok string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sentBuf.WriteString(tok)
+	var out []string
+	for {
+		cur := s.sentBuf.String()
+		idx := llm.FindSentenceBoundary(cur)
+		if idx < 0 {
+			break
+		}
+		sent := strings.TrimSpace(cur[:idx])
+		rest := cur[idx:]
+		s.sentBuf.Reset()
+		s.sentBuf.WriteString(rest)
+		if sent != "" {
+			out = append(out, sent)
+		}
+	}
+	return out
+}
+
+func (s *TTSService) flushSentBuf() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rem := strings.TrimSpace(s.sentBuf.String())
+	s.sentBuf.Reset()
+	return rem
+}
+
+func (s *TTSService) sendSentence(ctx context.Context, raw string) error {
+	text := raw
+	if s.cfg.ExpressionAdapter != nil {
+		text = s.cfg.ExpressionAdapter.Format(text)
+	}
+	if s.cfg.TextTransform != nil {
+		text = s.cfg.TextTransform(text)
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
 		return nil
 	}
 	s.mu.Lock()
@@ -153,6 +222,7 @@ func (s *TTSService) handleFrame(ctx context.Context, frame frames.Frame, dir pi
 	if conn == nil {
 		return nil
 	}
+	_ = s.PushFrame(ctx, frames.NewTTSTextFrame(raw), pipeline.Downstream)
 	msg, err := json.Marshal(map[string]any{"text": text + " ", "try_trigger_generation": true})
 	if err != nil {
 		return err
@@ -204,11 +274,43 @@ func (s *TTSService) reconnect(ctx context.Context) *ws.Conn {
 			}
 			return conn
 		}
-		backoff *= 2
-		if backoff > 2*time.Second {
-			backoff = 2 * time.Second
-		}
+		backoff = min(2*time.Second, backoff*2)
 	}
+}
+
+func parseCharAlignmentToWords(chars []string, startsMs, dursMs []float64) []frames.TTSWordTimestamp {
+	var out []frames.TTSWordTimestamp
+	var cur strings.Builder
+	var wordStart, wordEnd time.Duration
+	inWord := false
+
+	for i, ch := range chars {
+		var st, dur time.Duration
+		if i < len(startsMs) {
+			st = time.Duration(startsMs[i] * float64(time.Millisecond))
+		}
+		if i < len(dursMs) {
+			dur = time.Duration(dursMs[i] * float64(time.Millisecond))
+		}
+		if strings.TrimSpace(ch) == "" {
+			if inWord {
+				out = append(out, frames.TTSWordTimestamp{Word: cur.String(), Start: wordStart, End: wordEnd})
+				cur.Reset()
+				inWord = false
+			}
+			continue
+		}
+		if !inWord {
+			inWord = true
+			wordStart = st
+		}
+		cur.WriteString(ch)
+		wordEnd = st + dur
+	}
+	if inWord {
+		out = append(out, frames.TTSWordTimestamp{Word: cur.String(), Start: wordStart, End: wordEnd})
+	}
+	return out
 }
 
 func (s *TTSService) readLoop(ctx context.Context) {
@@ -221,20 +323,27 @@ func (s *TTSService) readLoop(ctx context.Context) {
 		}
 		_, data, err := conn.Read(ctx)
 		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			if s.reconnect(ctx) == nil {
+			if ctx.Err() != nil || s.reconnect(ctx) == nil {
 				return
 			}
 			continue
 		}
 		var ev struct {
-			Audio   string `json:"audio"`
-			IsFinal bool   `json:"isFinal"`
+			Audio     string `json:"audio"`
+			IsFinal   bool   `json:"isFinal"`
+			Alignment *struct {
+				Chars            []string  `json:"chars"`
+				CharStartTimesMs []float64 `json:"charStartTimesMs"`
+				CharDurationsMs  []float64 `json:"charDurationsMs"`
+			} `json:"alignment"`
 		}
 		if json.Unmarshal(data, &ev) != nil {
 			continue
+		}
+		if ev.Alignment != nil && len(ev.Alignment.Chars) > 0 {
+			if words := parseCharAlignmentToWords(ev.Alignment.Chars, ev.Alignment.CharStartTimesMs, ev.Alignment.CharDurationsMs); len(words) > 0 {
+				_ = s.PushFrame(ctx, frames.NewTTSWordTimestampsFrame("", words...), pipeline.Downstream)
+			}
 		}
 		if ev.Audio != "" {
 			if pcm, err := base64.StdEncoding.DecodeString(ev.Audio); err == nil {

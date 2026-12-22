@@ -8,28 +8,34 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	ws "github.com/coder/websocket"
 
 	"github.com/greatacademy/pipego/libs/frames"
+	"github.com/greatacademy/pipego/libs/llm"
 	"github.com/greatacademy/pipego/libs/pipeline"
 )
 
 // TTSConfig configures an OpenAI Audio Speech streaming TTS processor.
 type TTSConfig struct {
-	APIKey     string
-	Model      string
-	Voice      string
-	BaseURL    string
-	SampleRate int
-	HTTPClient *http.Client
+	APIKey        string
+	Model         string
+	Voice         string
+	BaseURL       string
+	SampleRate    int
+	HTTPClient    *http.Client
+	TextTransform func(string) string
 }
 
-// TTSService synthesizes LLMTextFrames / TTSSpeakFrames into 24kHz PCM16 audio via OpenAI Speech API.
+// TTSService aggregates streamed LLMTextFrames into complete sentences and synthesizes
+// 24kHz PCM16 audio via the OpenAI Speech API, emitting TTSTextFrames, TTSWordTimestampsFrames,
+// TTFB MetricsFrames, and TTSAudioRawFrames.
 type TTSService struct {
-	*pipeline.BaseProcessor
+	*llm.BaseTTSService
 	cfg    TTSConfig
 	client *http.Client
 }
@@ -53,41 +59,29 @@ func NewTTSService(cfg TTSConfig) *TTSService {
 		client = &http.Client{Timeout: 0}
 	}
 	s := &TTSService{cfg: cfg, client: client}
-	s.BaseProcessor = pipeline.NewBaseProcessor("OpenAITTSService", s.handleFrame)
+	var opts []llm.BaseTTSOption
+	if cfg.TextTransform != nil {
+		opts = append(opts, llm.WithTTSTextTransform(cfg.TextTransform))
+	}
+	s.BaseTTSService = llm.NewBaseTTSService("OpenAITTSService", cfg.Model, cfg.SampleRate, s.synthesizeSentence, opts...)
 	return s
 }
 
-func (s *TTSService) handleFrame(ctx context.Context, frame frames.Frame, dir pipeline.Direction) error {
-	if dir != pipeline.Downstream {
-		return s.PushFrame(ctx, frame, dir)
-	}
-	var text string
-	switch f := frame.(type) {
-	case *frames.TTSSpeakFrame:
-		text = f.Text
-	case *frames.TextFrame:
-		if !f.SkipTTS {
-			text = f.Text
+func (s *TTSService) handleExtraTextFrame(ctx context.Context, frame frames.Frame, dir pipeline.Direction) error {
+	if dir == pipeline.Downstream {
+		if tf, ok := frame.(*frames.TextFrame); ok && !tf.SkipTTS {
+			return s.BaseTTSService.ProcessFrame(ctx, frames.NewTTSSpeakFrame(tf.Text), dir)
 		}
-	case *frames.LLMTextFrame:
-		if !f.SkipTTS {
-			text = f.Text
-		}
-	default:
-		return s.PushFrame(ctx, frame, dir)
 	}
-	if strings.TrimSpace(text) == "" {
-		return nil
-	}
-	s.GoTurn(func(turnCtx context.Context) {
-		if err := s.synthesize(turnCtx, text); err != nil && turnCtx.Err() == nil {
-			_ = s.PushError(context.Background(), "openai tts failed", err, false)
-		}
-	})
-	return nil
+	return s.BaseTTSService.ProcessFrame(ctx, frame, dir)
 }
 
-func (s *TTSService) synthesize(ctx context.Context, text string) error {
+// ProcessFrame handles TextFrame compatibility alongside BaseTTSService's LLMTextFrame & TTSSpeakFrame.
+func (s *TTSService) ProcessFrame(ctx context.Context, frame frames.Frame, dir pipeline.Direction) error {
+	return s.handleExtraTextFrame(ctx, frame, dir)
+}
+
+func (s *TTSService) synthesizeSentence(ctx context.Context, text string, emitAudio func(pcm []byte) error) error {
 	payload, err := json.Marshal(map[string]any{
 		"model":           s.cfg.Model,
 		"voice":           s.cfg.Voice,
@@ -119,18 +113,11 @@ func (s *TTSService) synthesize(ctx context.Context, text string) error {
 		return fmt.Errorf("openai tts status %d: %s", resp.StatusCode, strings.TrimSpace(string(errBody)))
 	}
 
-	_ = s.PushFrame(ctx, frames.NewTTSStartedFrame(""), pipeline.Downstream)
-	defer func() {
-		_ = s.PushFrame(ctx, frames.NewTTSStoppedFrame(""), pipeline.Downstream)
-	}()
-
 	buf := make([]byte, 4096)
 	for {
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
-			chunk := make([]byte, n)
-			copy(chunk, buf[:n])
-			if err := s.PushFrame(ctx, frames.NewTTSAudioRawFrame(chunk, s.cfg.SampleRate, 1), pipeline.Downstream); err != nil {
+			if err := emitAudio(buf[:n]); err != nil {
 				return err
 			}
 		}
@@ -145,12 +132,19 @@ func (s *TTSService) synthesize(ctx context.Context, text string) error {
 
 // RealtimeConfig configures an OpenAI Realtime speech-to-speech WebSocket processor.
 type RealtimeConfig struct {
-	APIKey string
-	Model  string
-	URL    string
+	APIKey           string
+	Model            string
+	Voice            string
+	Instructions     string
+	URL              string
+	Context          *llm.Context
+	DisableReconnect bool
+	ReconnectBackoff time.Duration
 }
 
-// RealtimeService connects directly to the OpenAI Realtime WebSocket API.
+// RealtimeService connects to the OpenAI Realtime WebSocket API with session.update
+// negotiation, Function Calling tool execution, text/context seeding, interruption
+// truncation, and automatic WebSocket reconnection.
 type RealtimeService struct {
 	*pipeline.BaseProcessor
 	cfg        RealtimeConfig
@@ -164,16 +158,27 @@ func NewRealtimeService(cfg RealtimeConfig) *RealtimeService {
 	if cfg.Model == "" {
 		cfg.Model = "gpt-4o-realtime-preview"
 	}
+	if cfg.Voice == "" {
+		cfg.Voice = "alloy"
+	}
+	if cfg.ReconnectBackoff <= 0 {
+		cfg.ReconnectBackoff = 150 * time.Millisecond
+	}
 	if cfg.URL == "" {
-		cfg.URL = "wss://api.openai.com/v1/realtime?model=" + cfg.Model
+		u := url.URL{
+			Scheme:   "wss",
+			Host:     "api.openai.com",
+			Path:     "/v1/realtime",
+			RawQuery: "model=" + url.QueryEscape(cfg.Model),
+		}
+		cfg.URL = u.String()
 	}
 	s := &RealtimeService{cfg: cfg}
 	s.BaseProcessor = pipeline.NewBaseProcessor("OpenAIRealtimeService", s.handleFrame)
 	return s
 }
 
-// Start dials the Realtime WebSocket endpoint and starts reading server events.
-func (s *RealtimeService) Start(ctx context.Context) error {
+func (s *RealtimeService) dialAndConfigure(ctx context.Context) (*ws.Conn, error) {
 	hdr := http.Header{}
 	if s.cfg.APIKey != "" {
 		hdr.Set("Authorization", "Bearer "+s.cfg.APIKey)
@@ -182,7 +187,48 @@ func (s *RealtimeService) Start(ctx context.Context) error {
 
 	conn, _, err := ws.Dial(ctx, s.cfg.URL, &ws.DialOptions{HTTPHeader: hdr})
 	if err != nil {
-		return fmt.Errorf("dial openai realtime: %w", err)
+		return nil, fmt.Errorf("dial openai realtime: %w", err)
+	}
+
+	if s.cfg.Instructions != "" || s.cfg.Context != nil {
+		sess := map[string]any{
+			"voice":               s.cfg.Voice,
+			"input_audio_format":  "pcm16",
+			"output_audio_format": "pcm16",
+		}
+		if s.cfg.Instructions != "" {
+			sess["instructions"] = s.cfg.Instructions
+		}
+		if s.cfg.Context != nil {
+			schemas := s.cfg.Context.ToolSchemas()
+			if len(schemas) > 0 {
+				tools := make([]map[string]any, 0, len(schemas))
+				for _, ts := range schemas {
+					tools = append(tools, map[string]any{
+						"type":        "function",
+						"name":        ts.Name,
+						"description": ts.Description,
+						"parameters":  ts.Parameters,
+					})
+				}
+				sess["tools"] = tools
+				sess["tool_choice"] = "auto"
+			}
+		}
+		upd, _ := json.Marshal(map[string]any{
+			"type":    "session.update",
+			"session": sess,
+		})
+		_ = conn.Write(ctx, ws.MessageText, upd)
+	}
+	return conn, nil
+}
+
+// Start dials the Realtime WebSocket endpoint, sends session.update, and starts reading events.
+func (s *RealtimeService) Start(ctx context.Context) error {
+	conn, err := s.dialAndConfigure(ctx)
+	if err != nil {
+		return err
 	}
 	rctx, cancel := context.WithCancel(ctx)
 	s.mu.Lock()
@@ -216,6 +262,14 @@ func (s *RealtimeService) Stop(ctx context.Context) error {
 	return s.BaseProcessor.Stop(ctx)
 }
 
+// UpdateSession dynamically sends a `session.update` payload over the active Realtime socket.
+func (s *RealtimeService) UpdateSession(ctx context.Context, sessionFields map[string]any) error {
+	return s.sendEvent(ctx, map[string]any{
+		"type":    "session.update",
+		"session": sessionFields,
+	})
+}
+
 func (s *RealtimeService) handleFrame(ctx context.Context, frame frames.Frame, dir pipeline.Direction) error {
 	if dir != pipeline.Downstream {
 		return s.PushFrame(ctx, frame, dir)
@@ -226,7 +280,25 @@ func (s *RealtimeService) handleFrame(ctx context.Context, frame frames.Frame, d
 			"type":  "input_audio_buffer.append",
 			"audio": base64.StdEncoding.EncodeToString(f.Audio),
 		})
+	case *frames.TranscriptionFrame:
+		if strings.TrimSpace(f.Text) != "" {
+			_ = s.sendEvent(ctx, map[string]any{
+				"type": "conversation.item.create",
+				"item": map[string]any{
+					"type": "message",
+					"role": "user",
+					"content": []map[string]any{{
+						"type": "input_text",
+						"text": f.Text,
+					}},
+				},
+			})
+			return s.sendEvent(ctx, map[string]any{"type": "response.create"})
+		}
 	case *frames.InterruptionFrame:
+		if s.cfg.Context != nil {
+			s.cfg.Context.CancelInFlightTools()
+		}
 		_ = s.sendEvent(ctx, map[string]any{"type": "response.cancel"})
 	}
 	return s.PushFrame(ctx, frame, dir)
@@ -246,6 +318,37 @@ func (s *RealtimeService) sendEvent(ctx context.Context, ev map[string]any) erro
 	return conn.Write(ctx, ws.MessageText, b)
 }
 
+func (s *RealtimeService) reconnect(ctx context.Context) *ws.Conn {
+	if s.cfg.DisableReconnect {
+		return nil
+	}
+	backoff := s.cfg.ReconnectBackoff
+	for {
+		if ctx.Err() != nil {
+			return nil
+		}
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil
+		case <-timer.C:
+		}
+		conn, err := s.dialAndConfigure(ctx)
+		if err == nil {
+			s.mu.Lock()
+			old := s.conn
+			s.conn = conn
+			s.mu.Unlock()
+			if old != nil {
+				_ = old.Close(ws.StatusNormalClosure, "reconnected")
+			}
+			return conn
+		}
+		backoff = min(2*time.Second, backoff*2)
+	}
+}
+
 func (s *RealtimeService) readLoop(ctx context.Context) {
 	for {
 		s.mu.Lock()
@@ -256,11 +359,18 @@ func (s *RealtimeService) readLoop(ctx context.Context) {
 		}
 		_, data, err := conn.Read(ctx)
 		if err != nil {
-			return
+			if ctx.Err() != nil || s.reconnect(ctx) == nil {
+				return
+			}
+			continue
 		}
 		var ev struct {
-			Type  string `json:"type"`
-			Delta string `json:"delta"`
+			Type       string `json:"type"`
+			Delta      string `json:"delta"`
+			Transcript string `json:"transcript"`
+			Name       string `json:"name"`
+			CallID     string `json:"call_id"`
+			Arguments  string `json:"arguments"`
 		}
 		if json.Unmarshal(data, &ev) != nil {
 			continue
@@ -271,6 +381,12 @@ func (s *RealtimeService) readLoop(ctx context.Context) {
 			_ = s.PushFrame(ctx, frames.NewUserStartedSpeakingFrame(), pipeline.Downstream)
 		case "input_audio_buffer.speech_stopped":
 			_ = s.PushFrame(ctx, frames.NewUserStoppedSpeakingFrame(), pipeline.Downstream)
+		case "conversation.item.input_audio_transcription.completed":
+			if ev.Transcript != "" {
+				_ = s.PushFrame(ctx, frames.NewTranscriptionFrame(ev.Transcript, "user", ""), pipeline.Downstream)
+			}
+		case "response.created":
+			_ = s.PushFrame(ctx, frames.NewLLMFullResponseStartFrame(), pipeline.Downstream)
 		case "response.audio.delta":
 			if pcm, err := base64.StdEncoding.DecodeString(ev.Delta); err == nil {
 				_ = s.PushFrame(ctx, frames.NewTTSAudioRawFrame(pcm, 24000, 1), pipeline.Downstream)
@@ -279,6 +395,39 @@ func (s *RealtimeService) readLoop(ctx context.Context) {
 			if ev.Delta != "" {
 				_ = s.PushFrame(ctx, frames.NewLLMTextFrame(ev.Delta), pipeline.Downstream)
 			}
+		case "response.done":
+			_ = s.PushFrame(ctx, frames.NewLLMFullResponseEndFrame(), pipeline.Downstream)
+		case "response.function_call_arguments.done":
+			if ev.Name != "" && s.cfg.Context != nil {
+				go s.executeToolCall(ctx, ev.Name, ev.CallID, ev.Arguments)
+			}
 		}
 	}
+}
+
+func (s *RealtimeService) executeToolCall(ctx context.Context, name, callID, rawArgs string) {
+	var args map[string]any
+	if rawArgs != "" {
+		_ = json.Unmarshal([]byte(rawArgs), &args)
+	}
+	_ = s.PushFrame(ctx, frames.NewFunctionCallInProgressFrame(name, callID, args), pipeline.Downstream)
+
+	res, err := s.cfg.Context.InvokeToolCancellable(ctx, callID, name, args)
+	if err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		res = map[string]any{"error": err.Error()}
+	}
+	_ = s.PushFrame(ctx, frames.NewFunctionCallResultFrame(name, callID, args, res, false), pipeline.Downstream)
+
+	_ = s.sendEvent(ctx, map[string]any{
+		"type": "conversation.item.create",
+		"item": map[string]any{
+			"type":    "function_call_output",
+			"call_id": callID,
+			"output":  llm.FormatToolResult(res),
+		},
+	})
+	_ = s.sendEvent(ctx, map[string]any{"type": "response.create"})
 }
