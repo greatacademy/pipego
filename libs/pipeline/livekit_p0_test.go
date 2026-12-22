@@ -194,3 +194,198 @@ func TestFallbackProcessorFirstTokenTimeoutStickyAndRecovery(t *testing.T) {
 		}
 	})
 }
+
+// Ported edge cases from livekit-agents tests/test_llm_fallback.py and livekit pkg/utils/opsqueue.go.
+func TestFallbackProcessorRetryAfterOutputAndNonStickyRecovery(t *testing.T) {
+	t.Run("RetryOnChunkSent=false prevents duplicate output after first chunk", func(t *testing.T) {
+		var backupCalls atomic.Int32
+		fp, err := pipeline.NewFallbackProcessor("NoReplay", pipeline.FallbackConfig{
+			RetryOnChunkSent: false,
+		},
+			pipeline.FallbackCandidate{
+				Name: "primary",
+				Execute: func(_ context.Context, _ frames.Frame, emit func(frames.Frame) error) error {
+					_ = emit(frames.NewLLMTextFrame("partial-"))
+					return errors.New("stream reset mid-sentence")
+				},
+			},
+			pipeline.FallbackCandidate{
+				Name: "backup",
+				Execute: func(_ context.Context, _ frames.Frame, emit func(frames.Frame) error) error {
+					backupCalls.Add(1)
+					return emit(frames.NewLLMTextFrame("duplicate"))
+				},
+			},
+		)
+		if err != nil {
+			t.Fatalf("NewFallbackProcessor: %v", err)
+		}
+
+		var mu sync.Mutex
+		var gotText []string
+		var gotErrors int
+		src := pipeline.FuncProcessor("Src", func(ctx context.Context, bp *pipeline.BaseProcessor, f frames.Frame, dir pipeline.Direction) error {
+			if _, ok := f.(*frames.ErrorFrame); ok && dir == pipeline.Upstream {
+				mu.Lock()
+				gotErrors++
+				mu.Unlock()
+			}
+			return bp.PushFrame(ctx, f, dir)
+		})
+		tap := pipeline.FuncProcessor("Tap", func(ctx context.Context, bp *pipeline.BaseProcessor, f frames.Frame, dir pipeline.Direction) error {
+			if tf, ok := f.(*frames.LLMTextFrame); ok && dir == pipeline.Downstream {
+				mu.Lock()
+				gotText = append(gotText, tf.Text)
+				mu.Unlock()
+			}
+			return bp.PushFrame(ctx, f, dir)
+		})
+
+		p := pipeline.New(src, fp, tap)
+		if err := p.Start(t.Context()); err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		_ = p.QueueFrame(t.Context(), frames.NewStartFrame(), pipeline.Downstream)
+		_ = p.QueueFrame(t.Context(), frames.NewTextFrame("hi"), pipeline.Downstream)
+		_ = p.QueueFrame(t.Context(), frames.NewEndFrame(), pipeline.Downstream)
+		<-p.Done()
+		_ = p.Stop(context.Background())
+
+		if backupCalls.Load() != 0 {
+			t.Fatalf("backup should not be invoked after chunk was emitted when RetryOnChunkSent=false, calls=%d", backupCalls.Load())
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if len(gotText) != 1 || gotText[0] != "partial-" || gotErrors != 1 {
+			t.Fatalf("gotText=%v gotErrors=%d, want [partial-] and 1 error", gotText, gotErrors)
+		}
+	})
+
+	t.Run("RetryOnChunkSent=true replays on backup after mid-stream failure", func(t *testing.T) {
+		fp, err := pipeline.NewFallbackProcessor("Replay", pipeline.FallbackConfig{
+			RetryOnChunkSent: true,
+		},
+			pipeline.FallbackCandidate{
+				Name: "primary",
+				Execute: func(_ context.Context, _ frames.Frame, emit func(frames.Frame) error) error {
+					_ = emit(frames.NewLLMTextFrame("partial-"))
+					return errors.New("stream reset")
+				},
+			},
+			pipeline.FallbackCandidate{
+				Name: "backup",
+				Execute: func(_ context.Context, _ frames.Frame, emit func(frames.Frame) error) error {
+					return emit(frames.NewLLMTextFrame("backup-full"))
+				},
+			},
+		)
+		if err != nil {
+			t.Fatalf("NewFallbackProcessor: %v", err)
+		}
+		var mu sync.Mutex
+		var got []string
+		tap := pipeline.FuncProcessor("Tap", func(ctx context.Context, bp *pipeline.BaseProcessor, f frames.Frame, dir pipeline.Direction) error {
+			if tf, ok := f.(*frames.LLMTextFrame); ok && dir == pipeline.Downstream {
+				mu.Lock()
+				got = append(got, tf.Text)
+				mu.Unlock()
+			}
+			return bp.PushFrame(ctx, f, dir)
+		})
+		p := pipeline.New(fp, tap)
+		_ = p.Start(t.Context())
+		_ = p.QueueFrame(t.Context(), frames.NewStartFrame(), pipeline.Downstream)
+		_ = p.QueueFrame(t.Context(), frames.NewTextFrame("hi"), pipeline.Downstream)
+		_ = p.QueueFrame(t.Context(), frames.NewEndFrame(), pipeline.Downstream)
+		<-p.Done()
+		_ = p.Stop(context.Background())
+
+		mu.Lock()
+		defer mu.Unlock()
+		if len(got) != 2 || got[1] != "backup-full" {
+			t.Fatalf("expected failover replay on backup, got=%v", got)
+		}
+	})
+
+	t.Run("non-sticky mode switches back to recovered primary", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var primaryOK atomic.Bool
+			fp, err := pipeline.NewFallbackProcessor("NonSticky", pipeline.FallbackConfig{
+				Sticky:           false,
+				RecoveryInterval: 30 * time.Millisecond,
+			},
+				pipeline.FallbackCandidate{
+					Name: "primary",
+					Execute: func(_ context.Context, _ frames.Frame, emit func(frames.Frame) error) error {
+						if !primaryOK.Load() {
+							return errors.New("down")
+						}
+						return emit(frames.NewLLMTextFrame("primary"))
+					},
+					Probe: func(_ context.Context) error {
+						if primaryOK.Load() {
+							return nil
+						}
+						return errors.New("still down")
+					},
+				},
+				pipeline.FallbackCandidate{
+					Name: "backup",
+					Execute: func(_ context.Context, _ frames.Frame, emit func(frames.Frame) error) error {
+						return emit(frames.NewLLMTextFrame("backup"))
+					},
+				},
+			)
+			if err != nil {
+				t.Fatalf("NewFallbackProcessor: %v", err)
+			}
+			var mu sync.Mutex
+			var got []string
+			tap := pipeline.FuncProcessor("Tap", func(ctx context.Context, bp *pipeline.BaseProcessor, f frames.Frame, dir pipeline.Direction) error {
+				if tf, ok := f.(*frames.LLMTextFrame); ok && dir == pipeline.Downstream {
+					mu.Lock()
+					got = append(got, tf.Text)
+					mu.Unlock()
+				}
+				return bp.PushFrame(ctx, f, dir)
+			})
+			p := pipeline.New(fp, tap)
+			_ = p.Start(t.Context())
+			defer func() { _ = p.Stop(context.Background()) }()
+
+			_ = p.QueueFrame(t.Context(), frames.NewTextFrame("r1"), pipeline.Downstream)
+			synctest.Wait()
+
+			primaryOK.Store(true)
+			time.Sleep(60 * time.Millisecond)
+			synctest.Wait()
+
+			_ = p.QueueFrame(t.Context(), frames.NewTextFrame("r2"), pipeline.Downstream)
+			synctest.Wait()
+
+			mu.Lock()
+			defer mu.Unlock()
+			if len(got) != 2 || got[0] != "backup" || got[1] != "primary" {
+				t.Fatalf("non-sticky recovery routing = %v, want [backup primary]", got)
+			}
+		})
+	})
+}
+
+func TestBoundedSetReinsertAndOpsQueueIdempotentStop(t *testing.T) {
+	set := pipeline.NewBoundedSet[int](2)
+	set.Add(1)
+	set.Add(2)
+	set.Add(3) // evicts 1
+	// Evicted key 1 can be added again as fresh.
+	if !set.Add(1) || set.Contains(2) || !set.Contains(3) || !set.Contains(1) {
+		t.Fatalf("unexpected BoundedSet wraparound state")
+	}
+
+	q := pipeline.NewTypedOpsQueue[int](pipeline.OpsQueueConfig{FlushOnStop: false})
+	q.Start()
+	done1 := q.Stop()
+	done2 := q.Stop()
+	<-done1
+	<-done2
+}

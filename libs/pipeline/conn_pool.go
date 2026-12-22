@@ -161,24 +161,32 @@ func (p *ConnectionPool[T]) Release(conn T) {
 	delete(p.checkedOut, conn)
 	_, isRetired := p.retired[conn]
 	delete(p.retired, conn)
+	_, stillOpen := p.connectedAt[conn]
 	if p.closed || isRetired {
 		delete(p.connectedAt, conn)
 		p.mu.Unlock()
-		p.closeConn(context.Background(), conn)
+		if stillOpen {
+			p.closeConn(context.Background(), conn)
+		}
 		return
 	}
-	p.available = append(p.available, conn)
+	if stillOpen {
+		p.available = append(p.available, conn)
+	}
 	p.mu.Unlock()
 }
 
-// Discard removes a broken connection from the pool and closes it.
+// Discard removes a broken connection from the pool and closes it at most once.
 func (p *ConnectionPool[T]) Discard(conn T) {
 	p.mu.Lock()
 	delete(p.checkedOut, conn)
 	delete(p.retired, conn)
+	_, stillOpen := p.connectedAt[conn]
 	delete(p.connectedAt, conn)
 	p.mu.Unlock()
-	p.closeConn(context.Background(), conn)
+	if stillOpen {
+		p.closeConn(context.Background(), conn)
+	}
 }
 
 // Invalidate bumps the generation counter, closes all currently idle connections,
@@ -202,8 +210,9 @@ func (p *ConnectionPool[T]) Invalidate() {
 	}
 }
 
-// Close shuts down the pool and closes all idle connections. Checked-out
-// connections will be closed when Release is called.
+// Close shuts down the pool and closes all idle and retired connections
+// (matching LiveKit Agents' ConnectionPool.aclose semantics). Any remaining
+// active checked-out connections will be closed once Release or Discard is called.
 func (p *ConnectionPool[T]) Close(ctx context.Context) error {
 	p.mu.Lock()
 	if p.closed {
@@ -211,14 +220,19 @@ func (p *ConnectionPool[T]) Close(ctx context.Context) error {
 		return nil
 	}
 	p.closed = true
-	idle := append([]T(nil), p.available...)
+	toClose := append([]T(nil), p.available...)
 	p.available = p.available[:0]
-	for _, c := range idle {
+	for c := range p.retired {
+		toClose = append(toClose, c)
+		delete(p.retired, c)
+		delete(p.checkedOut, c)
+	}
+	for _, c := range toClose {
 		delete(p.connectedAt, c)
 	}
 	p.mu.Unlock()
 
-	for _, c := range idle {
+	for _, c := range toClose {
 		p.closeConn(ctx, c)
 	}
 	return nil
