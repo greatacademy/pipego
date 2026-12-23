@@ -189,7 +189,7 @@ req_re = re.compile(rf'({re.escape(root_mod)}(?:/\S+)?)\s+v\S+')
 p.write_text(req_re.sub(rf'\1 {ver}', p.read_text()))
 PY
 
-  echo "=== Verifying build across all 13 modules via go.work ==="
+  echo "=== Verifying build across all ${#ALL_MODULES[@]} modules via go.work ==="
   for d in "${ALL_MODULES[@]}"; do
     (cd "$d" && CGO_ENABLED=0 go build ./...)
   done
@@ -198,7 +198,8 @@ PY
   git add -A
   git commit -m "chore(release): prepare ${ver}"
 
-  echo "=== Creating 12 annotated module tags for ${ver} ==="
+  local tag_count=$(( ${#PUBLISHABLE_SUBMODULES[@]} + 1 ))
+  echo "=== Creating ${tag_count} annotated module tags for ${ver} ==="
   for tag in $(tags_for_version "$ver"); do
     git tag -a "$tag" -m "Release ${tag}"
     echo "  tagged ${tag}"
@@ -220,7 +221,8 @@ cmd_verify() {
   local ver="$1"
   validate_version "$ver"
 
-  echo "=== Verifying all 12 tags exist and point to the same commit ==="
+  local tag_count=$(( ${#PUBLISHABLE_SUBMODULES[@]} + 1 ))
+  echo "=== Verifying all ${tag_count} tags exist and point to the same commit ==="
   local expected_sha
   expected_sha="$(git rev-list -n 1 "$ver")"
   for tag in $(tags_for_version "$ver"); do
@@ -231,9 +233,9 @@ cmd_verify() {
       exit 1
     fi
   done
-  echo "All 12 tags point to ${expected_sha}"
+  echo "All ${tag_count} tags point to ${expected_sha}"
 
-  echo "=== Verifying zero replace directives on ${ver} across all 12 publishable go.mod files ==="
+  echo "=== Verifying zero replace directives on ${ver} across all ${tag_count} publishable go.mod files ==="
   for mod in "." "${PUBLISHABLE_SUBMODULES[@]}"; do
     local gomod="${mod}/go.mod"
     gomod="${gomod#./}"
@@ -252,7 +254,7 @@ cmd_verify() {
   for d in "${ALL_MODULES[@]}"; do
     (cd "$d" && GOWORK=off go mod tidy -diff)
   done
-  echo "All 13 modules pass standalone tidy-check on main!"
+  echo "All ${#ALL_MODULES[@]} modules pass standalone tidy-check on main!"
 }
 
 cmd_push() {

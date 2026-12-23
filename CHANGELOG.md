@@ -5,6 +5,26 @@ All notable changes to Pipego will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.2.0] - 2026-12-23
+
+### Added
+- **Pi Agent Harness Layer (`harness/`, `harness/pi/rpc`, `harness/pi/embed`, `harness/pi/durable`)**:
+  - Provider-neutral `harness/` orchestration in the root module (`Backend`, `Session`, `Event`, `UIRequest`/`UIResponse`, Mode A inline `Processor` with `steer`/`abort`/`follow_up` barge-in policies, Mode B fast-foreground + async `Worker` + 4 delegation tools, and bidirectional RTVI v1.0 `agent.*` `RTVIBridge`).
+  - `harness/pi/rpc` (root module, zero external deps): Pi headless JSONL RPC backend supporting both stdio subprocesses and `--listen` Unix domain socket daemons.
+  - `harness/pi/embed` (optional submodule, zero CGO): in-process Pi coding runtime with isolated monolithic `AppHome` directories, `Backend`-level shared `ModelRuntime` across concurrent sessions, interactive `UIContext` approval bridge, and persisted JSONL session listing.
+  - `harness/pi/durable` (optional submodule, zero CGO): in-process Pi Durable runtime over pure-Go SQLite (`modernc.org/sqlite`), crash-recoverable JSONL, or Memory storage with `BeforeTool` `GateSleep` + `Signal` approvals that survive full process restarts.
+  - Go client helpers in `client/agent.go` (`ParseAgentEvent`, `SteerAgent`, `ApproveAgentUI`, `ListAgentSessions`) and runnable reference app `examples/pi-voice-agent`.
+- **CLI Home Directory (`PIPEGO_HOME`) & `pipego agent` Commands (`cmd/pipego`)**:
+  - Layered home resolution (`--home` > `PIPEGO_HOME` > `$XDG_CONFIG_HOME/pipego` > `~/.pipego`) with 5-layer config loading (`Defaults < Global config < Project config < PIPEGO_* env < CLI flags`), lazy `0700` directory creation, opt-in `--record`/`--uploads`/`--save-reports auto`, and automatic model/native-lib discovery under `models/lib/`.
+  - Integrated `--harness pi-embed|pi-durable|pi-rpc` (Mode A `inline` and Mode B `worker`) into `pipego serve` and `pipego run`.
+  - Added `pipego agent login|logout|auth|sessions|approvals|approve|deny|pi` and enhanced `pipego list harness` & `pipego doctor`.
+- **Dedicated Documentation**: Added bilingual [Pi Agent Harness Guide](docs/pi-harness.md) / [docs/pi-harness.zh-CN.md](docs/pi-harness.zh-CN.md).
+
+### Changed
+- Upgraded Go toolchain and all 15 Go modules to **Go `1.27.5`**.
+- Standardized project capitalization to **Pipego** across code, docs, protobufs, and workflows.
+- Updated GitHub Release matrix: removed `darwin/amd64` and added `windows_amd64` native Rust bridge builds (`pipego_smartturn.dll`, `pipego_moq.dll`, `pipego_daily.dll`).
+
 ## [v0.1.1] - 2026-12-22
 
 ### Fixed
