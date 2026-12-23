@@ -142,6 +142,7 @@ func TestEmbeddedPiGBackendIsolatedAppHomeModeAAndUIBridge(t *testing.T) {
 		InMemorySettings: true,
 		NoTools:          "all",
 	})
+	defer func() { _ = backend.Close() }()
 
 	sess, err := backend.Open(t.Context(), harness.SessionOptions{
 		WorkDir:      t.TempDir(),
@@ -286,4 +287,139 @@ func extractUIRequestID(msg any) string {
 		return p.Data.D.ID
 	}
 	return ""
+}
+
+func TestEmbeddedPiGBackendSharedModelRuntimeAcrossConcurrentSessions(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, c := range []string{
+			`data: {"id":"cmpl-1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":null}]}` + "\n\n",
+			`data: {"id":"cmpl-1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n",
+			"data: [DONE]\n\n",
+		} {
+			_, _ = io.WriteString(w, c)
+		}
+	}))
+	defer srv.Close()
+
+	appRoot := filepath.Join(t.TempDir(), "multi-session-app")
+	homeCfg := pigembed.AppHomeConfig{
+		AppName: "multi-session-app",
+		HomeDir: appRoot,
+	}
+	home, err := pigembed.ResolveAppHome(homeCfg)
+	if err != nil {
+		t.Fatalf("ResolveAppHome: %v", err)
+	}
+	if err := home.EnsureDirs(); err != nil {
+		t.Fatalf("EnsureDirs: %v", err)
+	}
+	modelsJSON := fmt.Sprintf(`{
+  "providers": {
+    "localmock": {
+      "baseUrl": %q,
+      "apiKey": "test-key",
+      "api": "openai-completions",
+      "models": [{"id": "mock-1", "name": "Mock 1", "contextWindow": 32000, "maxTokens": 1024, "input": ["text"]}]
+    }
+  }
+}`, srv.URL)
+	if err := os.WriteFile(filepath.Join(home.AgentDir, "models.json"), []byte(modelsJSON), 0o600); err != nil {
+		t.Fatalf("write models.json: %v", err)
+	}
+
+	backend := pigembed.NewBackend(pigembed.Config{
+		Home:             homeCfg,
+		InMemorySettings: true,
+		NoTools:          "all",
+	})
+	if backend.ModelRuntime() != nil {
+		t.Fatalf("expected ModelRuntime to initialize lazily on first Open")
+	}
+
+	workA := t.TempDir()
+	workB := t.TempDir()
+
+	sA, err := backend.Open(t.Context(), harness.SessionOptions{
+		WorkDir:   workA,
+		Provider:  "localmock",
+		Model:     "mock-1",
+		NoSession: true,
+	})
+	if err != nil {
+		t.Fatalf("Open session A: %v", err)
+	}
+	sB, err := backend.Open(t.Context(), harness.SessionOptions{
+		WorkDir:   workB,
+		Provider:  "localmock",
+		Model:     "mock-1",
+		NoSession: true,
+	})
+	if err != nil {
+		_ = sA.Close()
+		t.Fatalf("Open session B: %v", err)
+	}
+
+	esA := sA.(*pigembed.Session)
+	esB := sB.(*pigembed.Session)
+
+	sharedRT := backend.ModelRuntime()
+	if sharedRT == nil {
+		t.Fatalf("expected non-nil shared ModelRuntime after Open")
+	}
+	if esA.ModelRuntime() != sharedRT || esB.ModelRuntime() != sharedRT {
+		t.Fatalf("expected both sessions to share Backend ModelRuntime: A=%p B=%p backend=%p", esA.ModelRuntime(), esB.ModelRuntime(), sharedRT)
+	}
+	if esA.PiGSession().ID() == esB.PiGSession().ID() {
+		t.Fatalf("expected distinct session IDs for concurrent sessions")
+	}
+
+	// Closing session A must leave the shared ModelRuntime usable by session B.
+	if err := sA.Close(); err != nil {
+		t.Fatalf("close session A: %v", err)
+	}
+	if err := sB.Prompt(t.Context(), "still alive?", nil); err != nil {
+		t.Fatalf("session B Prompt after A closed: %v", err)
+	}
+	deadline := time.After(5 * time.Second)
+	var settled bool
+	var gotText string
+	for !settled {
+		select {
+		case ev, ok := <-sB.Events():
+			if !ok {
+				t.Fatalf("session B events closed prematurely")
+			}
+			if ev.Type == harness.EventTextDelta {
+				gotText += ev.Text
+			}
+			if ev.Type == harness.EventAgentSettled {
+				settled = true
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for session B settle")
+		}
+	}
+	if gotText != "ok" {
+		t.Fatalf("session B text = %q, want ok", gotText)
+	}
+	if err := sB.Close(); err != nil {
+		t.Fatalf("close session B: %v", err)
+	}
+
+	// Closing Backend releases owned ModelRuntime and rejects further Open calls.
+	if err := backend.Close(); err != nil {
+		t.Fatalf("backend.Close: %v", err)
+	}
+	if err := backend.Close(); err != nil {
+		t.Fatalf("second backend.Close should be idempotent: %v", err)
+	}
+	if _, err := backend.Open(t.Context(), harness.SessionOptions{
+		WorkDir:   workA,
+		Provider:  "localmock",
+		Model:     "mock-1",
+		NoSession: true,
+	}); err == nil {
+		t.Fatalf("expected Open after Backend.Close to fail")
+	}
 }

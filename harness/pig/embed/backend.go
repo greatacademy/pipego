@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/Pi-in-Go/PiG/agent"
 	"github.com/Pi-in-Go/PiG/ai"
@@ -24,6 +26,14 @@ type Config struct {
 	// (AgentDir, SessionDir, CacheDir). By default (InheritPiGHome == false),
 	// embedded apps never touch `~/.pig`.
 	Home AppHomeConfig
+
+	// ModelRuntime optionally supplies a caller-owned PiG ModelRuntime to share
+	// across sessions. When nil, Backend lazily initializes and owns one shared
+	// ModelRuntime bound to Home.AgentDir so concurrent sessions reuse auth.json,
+	// OAuth token refresh coordination, and cached model catalogs without races.
+	// Call Backend.Close when shutting down to settle credential writes and
+	// release the owned runtime.
+	ModelRuntime *pigcoding.ModelRuntime
 
 	// Model optionally provides a pre-built *ai.Model (useful for custom
 	// providers or local OpenAI-compatible endpoints). When nil, Open resolves
@@ -62,9 +72,17 @@ type Config struct {
 }
 
 // Backend implements harness.Backend by embedding PiG's coding Runtime
-// directly inside the Go process.
+// directly inside the Go process. Concurrent sessions opened from the same
+// Backend share a single ModelRuntime (auth storage, OAuth token refresh, and
+// model catalog) while keeping WorkDir, conversation history, settings,
+// UIContext, and extension hosts isolated per session.
 type Backend struct {
 	cfg Config
+
+	mu            sync.Mutex
+	closed        bool
+	sharedModelRT *pigcoding.ModelRuntime
+	ownedModelRT  bool
 }
 
 // NewBackend creates a new in-process embedded PiG Backend.
@@ -75,8 +93,86 @@ func NewBackend(cfg Config) *Backend {
 	return &Backend{cfg: cfg}
 }
 
-// Open resolves the isolated AppHome, creates PiG Services + Runtime + Session,
-// binds the interactive UIContext bridge, and subscribes to PiG's event stream.
+// ModelRuntime returns the shared PiG ModelRuntime currently bound to this
+// Backend, or nil if no session has been opened yet and no external runtime
+// was supplied via Config.ModelRuntime.
+func (b *Backend) ModelRuntime() *pigcoding.ModelRuntime {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.cfg.ModelRuntime != nil {
+		return b.cfg.ModelRuntime
+	}
+	return b.sharedModelRT
+}
+
+// Close settles any in-flight OAuth credential writes (with a 5-second timeout)
+// and releases the Backend-owned shared ModelRuntime. Caller-supplied
+// Config.ModelRuntime instances are left open for the caller to manage.
+func (b *Backend) Close() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return b.CloseContext(ctx)
+}
+
+// CloseContext behaves like Close using ctx to bound waiting for in-flight
+// credential writes.
+func (b *Backend) CloseContext(ctx context.Context) error {
+	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		return nil
+	}
+	b.closed = true
+	rt := b.sharedModelRT
+	owned := b.ownedModelRT
+	b.sharedModelRT = nil
+	b.ownedModelRT = false
+	b.mu.Unlock()
+
+	if owned && rt != nil {
+		settleErr := rt.SettleCredentialWrites(ctx)
+		rt.Close()
+		return settleErr
+	}
+	return nil
+}
+
+func (b *Backend) getOrInitModelRuntime(ctx context.Context, home AppHome) (*pigcoding.ModelRuntime, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if b.closed {
+		return nil, errors.New("harness/pig/embed: backend closed")
+	}
+	if b.cfg.ModelRuntime != nil {
+		return b.cfg.ModelRuntime, nil
+	}
+	if b.sharedModelRT != nil {
+		return b.sharedModelRT, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	authPath := filepath.Join(home.AgentDir, "auth.json")
+	modelsPath := filepath.Join(home.AgentDir, "models.json")
+	modelsPathPtr := &modelsPath
+	rt, err := pigcoding.CreateModelRuntime(context.WithoutCancel(ctx), pigcoding.CreateModelRuntimeOptions{
+		AuthPath:        authPath,
+		ModelsPath:      &modelsPathPtr,
+		ModelsStorePath: filepath.Join(home.AgentDir, "models-store.json"),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("create shared pig model runtime: %w", err)
+	}
+	b.sharedModelRT = rt
+	b.ownedModelRT = true
+	return rt, nil
+}
+
+// Open resolves the isolated AppHome, acquires the Backend's shared
+// ModelRuntime, creates per-session PiG Services + Runtime + Session, binds
+// the interactive UIContext bridge, and subscribes to PiG's event stream.
 func (b *Backend) Open(ctx context.Context, opts harness.SessionOptions) (harness.Session, error) {
 	home, err := ResolveAppHome(b.cfg.Home)
 	if err != nil {
@@ -86,6 +182,11 @@ func (b *Backend) Open(ctx context.Context, opts harness.SessionOptions) (harnes
 		if err := home.EnsureDirs(); err != nil {
 			return nil, err
 		}
+	}
+
+	modelRT, err := b.getOrInitModelRuntime(ctx, home)
+	if err != nil {
+		return nil, err
 	}
 
 	workDir := opts.WorkDir
@@ -100,6 +201,7 @@ func (b *Backend) Open(ctx context.Context, opts harness.SessionOptions) (harnes
 		CWD:            workDir,
 		AgentDir:       home.AgentDir,
 		ProjectTrusted: b.cfg.ProjectTrusted,
+		ModelRuntime:   modelRT,
 	}
 	if b.cfg.InMemorySettings {
 		svcOpts.SettingsManager = pigcoding.NewInMemorySettingsManager(pigcoding.Settings{})
@@ -223,6 +325,10 @@ func (s *Session) ListSessions(_ context.Context) ([]harness.SessionSummary, err
 // PiGSession exposes the underlying in-process *pigcoding.Session for advanced
 // host integration (e.g. direct tree inspection or HTML export).
 func (s *Session) PiGSession() *pigcoding.Session { return s.sess }
+
+// ModelRuntime exposes the PiG ModelRuntime backing this session (shared across
+// concurrent sessions opened from the same Backend).
+func (s *Session) ModelRuntime() *pigcoding.ModelRuntime { return s.svcs.ModelRuntime() }
 
 // UIContext exposes the interactive UIContext bridge bound to PiG extensions.
 func (s *Session) UIContext() extension.UIContext { return s.ui }
