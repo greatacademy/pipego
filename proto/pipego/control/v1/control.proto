@@ -2,7 +2,7 @@ edition = "2023";
 
 package pipego.control.v1;
 
-// HealthRequest checks liveness of a PipeGo runtime node.
+// HealthRequest checks liveness of a Pipego runtime node.
 message HealthRequest {}
 
 // HealthResponse reports runtime liveness and active worker count.

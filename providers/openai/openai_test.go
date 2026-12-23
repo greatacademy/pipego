@@ -27,7 +27,7 @@ func TestOpenAILLMStreamingAndToolCall(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = fmt.Fprintln(w, `data: {"choices":[{"delta":{"content":"Hello "}}]}`)
-		_, _ = fmt.Fprintln(w, `data: {"choices":[{"delta":{"content":"PipeGo!"}}]}`)
+		_, _ = fmt.Fprintln(w, `data: {"choices":[{"delta":{"content":"Pipego!"}}]}`)
 		_, _ = fmt.Fprintln(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"ping","arguments":"{\"x\":1}"}}]}}]}`)
 		_, _ = fmt.Fprintln(w, `data: [DONE]`)
 	}))
@@ -79,8 +79,8 @@ func TestOpenAILLMStreamingAndToolCall(t *testing.T) {
 	for len(gotText) > 0 {
 		combined.WriteString(<-gotText)
 	}
-	if combined.String() != "Hello PipeGo!" {
-		t.Fatalf("got = %q, want = %q", combined.String(), "Hello PipeGo!")
+	if combined.String() != "Hello Pipego!" {
+		t.Fatalf("got = %q, want = %q", combined.String(), "Hello Pipego!")
 	}
 }
 

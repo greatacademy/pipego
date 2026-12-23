@@ -12,7 +12,7 @@ import (
 )
 
 // SessionHandler is invoked whenever RequestHandler establishes a new WebRTC Transport.
-// The callback typically builds and runs a PipeGo Pipeline bound to tr.Input() and tr.Output().
+// The callback typically builds and runs a Pipego Pipeline bound to tr.Input() and tr.Output().
 type SessionHandler func(ctx context.Context, pcID string, tr *Transport)
 
 // OfferRequest is the JSON request body sent to POST /api/offer (compatible with Pipecat's SmallWebRTC).
@@ -268,9 +268,9 @@ func ServeDebugUI(w http.ResponseWriter, _ *http.Request) {
 }
 
 const debugHTML = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>PipeGo WebRTC Playground</title></head>
+<html lang="en"><head><meta charset="utf-8"><title>Pipego WebRTC Playground</title></head>
 <body>
-<h2>PipeGo WebRTC + RTVI Playground</h2>
+<h2>Pipego WebRTC + RTVI Playground</h2>
 <button id="btn">Connect</button> <span id="st">idle</span>
 <audio id="aud" autoplay></audio>
 <pre id="log"></pre>

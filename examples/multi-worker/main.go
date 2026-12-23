@@ -1,4 +1,4 @@
-// Command multi-worker demonstrates cooperating PipeGo workers exchanging
+// Command multi-worker demonstrates cooperating Pipego workers exchanging
 // streaming Job RPC calls and fan-out JobGroups over a shared WorkerBus.
 package main
 

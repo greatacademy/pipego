@@ -1,4 +1,4 @@
-//! PipeGo audio DSP and Silero VAD kernel compiled to WASM for `wazero`.
+//! Pipego audio DSP and Silero VAD kernel compiled to WASM for `wazero`.
 
 mod abi;
 pub mod denoise;

@@ -124,7 +124,7 @@ func (v *VisionService) handleFrame(ctx context.Context, frame frames.Frame, dir
 type ExternalAgentRunner func(ctx context.Context, sessionID string, input string, history []Message, emit func(chunk string) error) error
 
 // AgentFrameworkProcessor bridges an external agent runtime (LangGraph/ADK/Eino/custom)
-// into a PipeGo pipeline with turn-scoped cancellation on InterruptionFrame.
+// into a Pipego pipeline with turn-scoped cancellation on InterruptionFrame.
 type AgentFrameworkProcessor struct {
 	*pipeline.BaseProcessor
 	sessionID string

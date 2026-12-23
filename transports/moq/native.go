@@ -79,7 +79,7 @@ type nativeSessionConfigWire struct {
 }
 
 // NativeTransport bridges a standard MoQ-Lite / Hang broadcast pair
-// (<namespace>/<botId> <-> <namespace>/<clientId>) into PipeGo's Input() and
+// (<namespace>/<botId> <-> <namespace>/<clientId>) into Pipego's Input() and
 // paced Output() pipeline processors with zero CGO.
 type NativeTransport struct {
 	cfg     NativeConfig

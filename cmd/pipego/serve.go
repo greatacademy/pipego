@@ -947,7 +947,7 @@ func bindBotFlags(cmd *cobra.Command) func(cmd *cobra.Command) (BotConfig, error
 func newServeCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "serve",
-		Short: "Start a multi-session production PipeGo server (/ws, /api/offer, /webrtc-ui, /healthz, /readyz)",
+		Short: "Start a multi-session production Pipego server (/ws, /api/offer, /webrtc-ui, /healthz, /readyz)",
 	}
 	resolve := bindBotFlags(cmd)
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
@@ -965,7 +965,7 @@ func newServeCmd() *cobra.Command {
 func newRunCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run",
-		Short: "Run a local developer PipeGo voice agent (defaults to WebRTC playground or --transport local|sip|websocket)",
+		Short: "Run a local developer Pipego voice agent (defaults to WebRTC playground or --transport local|sip|websocket)",
 	}
 	resolve := bindBotFlags(cmd)
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {

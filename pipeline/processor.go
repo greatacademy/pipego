@@ -43,7 +43,7 @@ type Observer interface {
 	OnProcessFrame(event FrameEvent)
 }
 
-// Processor is the fundamental processing unit in a PipeGo pipeline.
+// Processor is the fundamental processing unit in a Pipego pipeline.
 type Processor interface {
 	Name() string
 	Link(next Processor)

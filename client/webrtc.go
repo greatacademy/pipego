@@ -16,7 +16,7 @@ import (
 	"github.com/greatacademy/pipego/rtvi"
 )
 
-// SmallWebRTCConfig configures a pure-Go WebRTC client speaking Pipecat/PipeGo's
+// SmallWebRTCConfig configures a pure-Go WebRTC client speaking Pipecat/Pipego's
 // SmallWebRTC HTTP signaling (POST /api/offer + batched PATCH /api/offer Trickle ICE)
 // with an RTVI DataChannel.
 type SmallWebRTCConfig struct {
@@ -29,7 +29,7 @@ type SmallWebRTCConfig struct {
 	OnAudioTrack        func(track *webrtc.TrackRemote)
 }
 
-// SmallWebRTCClient manages a Pion PeerConnection negotiated against a PipeGo
+// SmallWebRTCClient manages a Pion PeerConnection negotiated against a Pipego
 // or Pipecat SmallWebRTC server.
 type SmallWebRTCClient struct {
 	cfg  SmallWebRTCConfig

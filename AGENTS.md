@@ -2,19 +2,19 @@
 
 > English | [简体中文](AGENTS.zh-CN.md)
 
-This file is the working guide for AI coding agents and contributors in the PipeGo repository. When rules here conflict with detailed design docs under `docs/`, the design docs are authoritative and this file should be updated accordingly.
+This file is the working guide for AI coding agents and contributors in the Pipego repository. When rules here conflict with detailed design docs under `docs/`, the design docs are authoritative and this file should be updated accordingly.
 
 | Document | Contents |
 | :--- | :--- |
 | [docs/architecture.md](docs/architecture.md) | Positioning, feasibility, Go + Rust hybrid architecture, tech stack, repo layout, dependency rules, roadmap |
 | [docs/pi-harness.md](docs/pi-harness.md) | Pi Agent Harness integration (`pi/rpc`, `pi/embed`, `pi/durable`), Mode A/B orchestration, crash-recoverable approvals, CLI usage |
-| [docs/pipecat-parity.md](docs/pipecat-parity.md) | Pipecat (`v1.19.0`) → PipeGo feature and test parity matrix |
+| [docs/pipecat-parity.md](docs/pipecat-parity.md) | Pipecat (`v1.19.0`) → Pipego feature and test parity matrix |
 | [docs/livekit-inspirations.md](docs/livekit-inspirations.md) | Production mechanisms and patterns inspired by LiveKit (`v1.14.1`) and LiveKit Agents (`livekit-agents@1.9.6`) |
 | [docs/client-integration.md](docs/client-integration.md) | Official Pipecat SDKs (JS, React, React Native, iOS, Android, C++), LiveKit SDKs, Go `client`, and `/start` + RTVI protocols |
 
 ## Project Overview
 
-PipeGo is a high-concurrency, low-latency Go framework and runtime for real-time voice and multimodal conversational AI agents, inspired by [Pipecat](https://github.com/pipecat-ai/pipecat) and built on a modern **Go + targeted Rust** stack.
+Pipego is a high-concurrency, low-latency Go framework and runtime for real-time voice and multimodal conversational AI agents, inspired by [Pipecat](https://github.com/pipecat-ai/pipecat) and built on a modern **Go + targeted Rust** stack.
 
 ## Environment & Common Commands
 
@@ -33,7 +33,7 @@ Every Go module works standalone without Nx: `go test -race ./frames/...` (root 
 ## Go Conventions
 
 ### Modules & Dependencies
-- PipeGo uses an idiomatic Go root layout consolidated into **15 Go modules** (`go 1.27.5`):
+- Pipego uses an idiomatic Go root layout consolidated into **15 Go modules** (`go 1.27.5`):
   - **Root module** (`github.com/greatacademy/pipego`, zero `replace` directives): all lightweight core packages (`audio`, `bus`, `bus/pgmq`, `classifiers`, `eval`, `expressive`, `flows`, `frames`, `harness`, `harness/pi/rpc`, `llm`, `otel`, `pipeline`, `proto`, `rtvi`, `turns`, `worker`), all 11 `providers/*`, and lightweight transports (`transports/{avatar,daily,local,moq,websocket}`).
   - **14 optional/heavy submodules**: `bus/nats`, `bus/valkey`, `transports/webrtc`, `transports/whatsapp`, `transports/livekit`, `transports/sip`, `client`, `dsp`, `text`, `smartturn`, `harness/pi/durable`, `harness/pi/embed`, `cmd/pipego`, and `examples`.
 - Submodule in-repo dependencies are declared **both** in `go.work` and in each submodule's `go.mod` (`require` + relative `replace`) so `GOWORK=off go mod tidy` works:

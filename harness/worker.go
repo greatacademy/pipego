@@ -12,7 +12,7 @@ import (
 	"github.com/greatacademy/pipego/worker"
 )
 
-// Job names exposed by Worker over PipeGo's WorkerBus Job RPC.
+// Job names exposed by Worker over Pipego's WorkerBus Job RPC.
 const (
 	JobRun    = "agent.run"
 	JobSteer  = "agent.steer"
@@ -68,9 +68,9 @@ type WorkerConfig struct {
 	CloseSessionOnStop bool
 }
 
-// Worker implements Mode B: an asynchronous PipeGo worker.Worker that executes
+// Worker implements Mode B: an asynchronous Pipego worker.Worker that executes
 // long-horizon tasks on a harness Session while streaming progress updates over
-// PipeGo's WorkerBus to a fast foreground voice pipeline.
+// Pipego's WorkerBus to a fast foreground voice pipeline.
 type Worker struct {
 	*worker.BaseWorker
 
@@ -362,7 +362,7 @@ type DelegationOptions struct {
 
 // NewDelegationTools builds 4 llm.Tool definitions (`dispatch_agent_task`,
 // `steer_agent_task`, `get_agent_task_status`, `cancel_agent_task`) backed by
-// PipeGo's WorkerBus Job RPC to targetWorker.
+// Pipego's WorkerBus Job RPC to targetWorker.
 func NewDelegationTools(caller *worker.BaseWorker, targetWorker string, opts DelegationOptions) []llm.Tool {
 	if targetWorker == "" {
 		targetWorker = "harness"

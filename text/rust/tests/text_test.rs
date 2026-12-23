@@ -19,8 +19,8 @@ fn streaming_sentence_segmentation_handles_abbreviations_and_cjk() {
 
 #[test]
 fn markdown_stripping() {
-    let cleaned = strip_markdown("# Title\nHello **world** see [PipeGo](https://example.com)!");
-    assert_eq!(cleaned, "Title\nHello world see PipeGo!");
+    let cleaned = strip_markdown("# Title\nHello **world** see [Pipego](https://example.com)!");
+    assert_eq!(cleaned, "Title\nHello world see Pipego!");
 }
 
 // source: tests/test_tagged_llm_text_parser.py

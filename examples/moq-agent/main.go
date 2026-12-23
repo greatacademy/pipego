@@ -16,7 +16,7 @@ import (
 	"github.com/greatacademy/pipego/transports/moq"
 )
 
-// MoQSessionServer spawns an isolated PipeGo pipeline for each announced MoQ
+// MoQSessionServer spawns an isolated Pipego pipeline for each announced MoQ
 // room namespace (matching Pipecat's announcement-driven MoQ agent server).
 type MoQSessionServer struct {
 	mu       sync.Mutex

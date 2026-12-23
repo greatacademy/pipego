@@ -52,7 +52,7 @@ func splitHarnessModelSpec(spec string) (provider, model string) {
 	return "", spec
 }
 
-func agentAppHomeConfig(home PipeGoHome, inherit bool) piembed.AppHomeConfig {
+func agentAppHomeConfig(home PipegoHome, inherit bool) piembed.AppHomeConfig {
 	if inherit {
 		return piembed.AppHomeConfig{
 			AppName:       "pipego",
@@ -637,10 +637,10 @@ func preparePiPassthroughArgs(args []string, appHome piembed.AppHome, inheritPiH
 	return out
 }
 
-// stripLeadingPipeGoFlags peels PipeGo root/agent persistent flags that Cobra
+// stripLeadingPipegoFlags peels Pipego root/agent persistent flags that Cobra
 // leaves in args when a leaf command sets DisableFlagParsing=true (e.g.
 // `pipego --home /dir agent --inherit-pi-home pi models --json`).
-func stripLeadingPipeGoFlags(args []string) (homeFlag string, inherit bool, inheritSet bool, rest []string) {
+func stripLeadingPipegoFlags(args []string) (homeFlag string, inherit bool, inheritSet bool, rest []string) {
 	i := 0
 	for i < len(args) {
 		a := args[i]
@@ -682,7 +682,7 @@ func newAgentPiPassthroughCmd() *cobra.Command {
 		Short:              "Pass through any command directly to the embedded Pi CLI scoped to $PIPEGO_HOME/agent",
 		DisableFlagParsing: true,
 		RunE: func(_ *cobra.Command, args []string) error {
-			homeFlag, inheritFlag, inheritSet, piArgs := stripLeadingPipeGoFlags(args)
+			homeFlag, inheritFlag, inheritSet, piArgs := stripLeadingPipegoFlags(args)
 			home, err := ResolveHome(homeFlag)
 			if err != nil {
 				return err

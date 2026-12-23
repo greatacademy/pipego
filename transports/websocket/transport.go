@@ -12,7 +12,7 @@ import (
 	"github.com/greatacademy/pipego/pipeline"
 )
 
-// Transport connects a WebSocket connection to a PipeGo pipeline via Input and Output processors.
+// Transport connects a WebSocket connection to a Pipego pipeline via Input and Output processors.
 type Transport struct {
 	serializer FrameSerializer
 

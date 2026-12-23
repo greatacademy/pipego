@@ -16,9 +16,9 @@ import (
 
 func TestMain(m *testing.M) {
 	var cleanupDir string
-	if os.Getenv(EnvPipeGoHome) == "" {
+	if os.Getenv(EnvPipegoHome) == "" {
 		if dir, err := os.MkdirTemp("", "pipego-cli-test-*"); err == nil {
-			_ = os.Setenv(EnvPipeGoHome, dir)
+			_ = os.Setenv(EnvPipegoHome, dir)
 			cleanupDir = dir
 		}
 	}
@@ -54,7 +54,7 @@ func TestCLIVersionAndEvalSmoke(t *testing.T) {
 }
 
 func TestCLIServeAndRemoteEvalEndToEnd(t *testing.T) {
-	t.Setenv(EnvPipeGoHome, t.TempDir())
+	t.Setenv(EnvPipegoHome, t.TempDir())
 	cfg, err := LoadBotConfig("")
 	if err != nil {
 		t.Fatalf("LoadBotConfig: %v", err)
@@ -145,7 +145,7 @@ func TestCLIInitScaffoldsProject(t *testing.T) {
 }
 
 func TestCLIListDoctorVersionAndEvalSuiteJudge(t *testing.T) {
-	t.Setenv(EnvPipeGoHome, t.TempDir())
+	t.Setenv(EnvPipegoHome, t.TempDir())
 	// 1. version --json
 	var out bytes.Buffer
 	cmd := newRootCmd()
@@ -253,7 +253,7 @@ func TestCLIListDoctorVersionAndEvalSuiteJudge(t *testing.T) {
 }
 
 func TestServeHealthGraceAndDrainingReadiness(t *testing.T) {
-	t.Setenv(EnvPipeGoHome, t.TempDir())
+	t.Setenv(EnvPipegoHome, t.TempDir())
 	cfg, err := LoadBotConfig("")
 	if err != nil {
 		t.Fatalf("LoadBotConfig: %v", err)
@@ -289,7 +289,7 @@ func TestServeHealthGraceAndDrainingReadiness(t *testing.T) {
 }
 
 func TestServeStartEndpointWebRTCAndWebSocket(t *testing.T) {
-	t.Setenv(EnvPipeGoHome, t.TempDir())
+	t.Setenv(EnvPipegoHome, t.TempDir())
 	cfg, err := LoadBotConfig("")
 	if err != nil {
 		t.Fatalf("LoadBotConfig: %v", err)

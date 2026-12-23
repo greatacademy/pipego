@@ -1,4 +1,4 @@
-// Command voice-bot demonstrates a full end-to-end PipeGo real-time voice agent
+// Command voice-bot demonstrates a full end-to-end Pipego real-time voice agent
 // wiring WebSocket + Pion WebRTC transports, Rust WASM Silero VAD, TurnController,
 // Deepgram STT, OpenAI LLM, Cartesia TTS, RTVI, and OpenTelemetry observability.
 package main
@@ -47,7 +47,7 @@ func buildVoicePipeline(
 
 	lctx := llm.NewContext(llm.Message{
 		Role:    llm.RoleSystem,
-		Content: "You are a concise, helpful PipeGo real-time voice assistant.",
+		Content: "You are a concise, helpful Pipego real-time voice assistant.",
 	})
 	agg := llm.NewAggregatorPair(lctx)
 
@@ -135,7 +135,7 @@ func main() {
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	slog.Info("PipeGo voice-bot listening", "addr", srv.Addr)
+	slog.Info("Pipego voice-bot listening", "addr", srv.Addr)
 	go func() {
 		<-ctx.Done()
 		_ = srv.Shutdown(context.Background())

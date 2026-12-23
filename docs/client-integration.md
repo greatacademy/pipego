@@ -4,13 +4,13 @@
 
 > Related: [Architecture Blueprint](architecture.md) · [Pipecat Parity Matrix](pipecat-parity.md) · [LiveKit Architecture Inspirations](livekit-inspirations.md)
 
-PipeGo implements the standard **RTVI**, **SmallWebRTC**, **WebSocket (Protobuf & JSON)**, **Daily (`libdaily_core`)**, **MoQ-Lite / Hang**, and **LiveKit** wire protocols. Official Pipecat client SDKs across Web, React, React Native, iOS, Android, and C++—as well as LiveKit SDKs and PipeGo's pure-Go client—connect to PipeGo with zero custom protocol forks.
+Pipego implements the standard **RTVI**, **SmallWebRTC**, **WebSocket (Protobuf & JSON)**, **Daily (`libdaily_core`)**, **MoQ-Lite / Hang**, and **LiveKit** wire protocols. Official Pipecat client SDKs across Web, React, React Native, iOS, Android, and C++—as well as LiveKit SDKs and Pipego's pure-Go client—connect to Pipego with zero custom protocol forks.
 
 ---
 
 ## 1. Compatibility Matrix
 
-| Client SDK | Platform / Language | Compatible Transports | PipeGo Server Module / Mode |
+| Client SDK | Platform / Language | Compatible Transports | Pipego Server Module / Mode |
 | :--- | :--- | :--- | :--- |
 | **`@pipecat-ai/client-js`** | Web / TypeScript / JS | SmallWebRTC, WebSocket (Protobuf), Daily, MoQ-Lite/Hang | `pipego serve` (`webrtc`, `ws --ws-serializer protobuf`), `transports/{daily,moq}` |
 | **`@pipecat-ai/client-react`** | React / Next.js | Same as `@pipecat-ai/client-js` | Same as above |
@@ -71,7 +71,7 @@ Choose the transport plugin that matches your deployment:
 
 #### SmallWebRTC (Recommended for Direct Single-Server Deployments)
 
-PipeGo's `transports/webrtc` implements the full SmallWebRTC DataChannel contract: in-band `"ping: <ts>"` → `"pong: <ts>"` keep-alive, `signalling` `trackStatus`, `renegotiate`, and `peerLeft` on disconnect.
+Pipego's `transports/webrtc` implements the full SmallWebRTC DataChannel contract: in-band `"ping: <ts>"` → `"pong: <ts>"` keep-alive, `signalling` `trackStatus`, `renegotiate`, and `peerLeft` on disconnect.
 
 ```ts
 import { PipecatClient } from "@pipecat-ai/client-js";
@@ -84,7 +84,7 @@ const client = new PipecatClient({
   enableMic: true,
   enableCam: false,
   callbacks: {
-    onBotReady: () => console.log("Connected to PipeGo!"),
+    onBotReady: () => console.log("Connected to Pipego!"),
     onUserTranscript: (t) => console.log("User:", t.text),
     onBotLlmText: (t) => console.log("Bot:", t.text),
   },
@@ -96,7 +96,7 @@ await client.connect();
 
 #### WebSocket (`@pipecat-ai/websocket-transport` + `ProtobufFrameSerializer`)
 
-Start PipeGo with `--ws-serializer protobuf`:
+Start Pipego with `--ws-serializer protobuf`:
 
 ```ts
 import { PipecatClient } from "@pipecat-ai/client-js";
@@ -114,7 +114,7 @@ await client.connect();
 
 #### Daily (`@pipecat-ai/daily-transport`)
 
-When your PipeGo backend joins a Daily room via `daily.NewNativeTransport`:
+When your Pipego backend joins a Daily room via `daily.NewNativeTransport`:
 
 ```ts
 import { PipecatClient } from "@pipecat-ai/client-js";
@@ -129,7 +129,7 @@ await client.connect({ url: "https://your-domain.daily.co/room", token: "<meetin
 
 #### MoQ-Lite / Hang (`@pipecat-ai/moq-transport`)
 
-When your PipeGo backend publishes to a MoQ relay via `moq.NewNativeTransport`:
+When your Pipego backend publishes to a MoQ relay via `moq.NewNativeTransport`:
 
 ```ts
 import { PipecatClient } from "@pipecat-ai/client-js";
@@ -260,10 +260,10 @@ For Daily rooms backed by `daily.NewNativeTransport`, use `DailyTransport(contex
 
 ### 3.6 C++ (`pipecat-client-cxx`)
 
-`pipecat-client-cxx` supports two built-in transports—both interoperate directly with PipeGo:
+`pipecat-client-cxx` supports two built-in transports—both interoperate directly with Pipego:
 
 1. **`pipecat::WebSocketTransport` (Protobuf)**: Connect directly to `pipego serve --transport ws --ws-serializer protobuf` via `POST /start` (`{"transport":"websocket"}`) or directly to `ws://<host>:7860/ws`.
-2. **`pipecat::DailyTransport` (`libdaily_core`)**: Join a Daily room hosted by PipeGo's `daily.NewNativeTransport`.
+2. **`pipecat::DailyTransport` (`libdaily_core`)**: Join a Daily room hosted by Pipego's `daily.NewNativeTransport`.
 
 ```cpp
 #include <pipecat/pipecat.h>
@@ -286,7 +286,7 @@ client.send_text("Hello from C++!");
 
 ## 4. Pure-Go Client & Load Testing (`client`)
 
-PipeGo ships a zero-CGO pure-Go client library in `client` for Go microservices, embedded Linux / robotics devices, end-to-end tests, and high-concurrency load testing:
+Pipego ships a zero-CGO pure-Go client library in `client` for Go microservices, embedded Linux / robotics devices, end-to-end tests, and high-concurrency load testing:
 
 - **RTVI WebSocket (`client.DialRTVI`)**:
   ```go
@@ -309,7 +309,7 @@ PipeGo ships a zero-CGO pure-Go client library in `client` for Go microservices,
 
 ## 5. Multi-Party & Global Edge WebRTC via LiveKit SDKs
 
-When deploying with `transports/livekit`, connect Web, iOS, Android, Flutter, C++, or Unity clients using the official LiveKit Client SDKs directly to your LiveKit Server while PipeGo joins the room as an agent participant.
+When deploying with `transports/livekit`, connect Web, iOS, Android, Flutter, C++, or Unity clients using the official LiveKit Client SDKs directly to your LiveKit Server while Pipego joins the room as an agent participant.
 
 ---
 
@@ -320,7 +320,7 @@ Any language with a WebSocket library (Python, Rust, Node.js, `websocat`) can ta
 ```json
 // Client -> Server
 {"label": "rtvi-ai", "type": "client-ready", "id": "1"}
-{"label": "rtvi-ai", "type": "send-text", "id": "2", "data": {"content": "Hello PipeGo"}}
+{"label": "rtvi-ai", "type": "send-text", "id": "2", "data": {"content": "Hello Pipego"}}
 
 // Server -> Client
 {"label": "rtvi-ai", "type": "bot-ready", "id": "1", "data": {"version": "1.1.0"}}
@@ -331,7 +331,7 @@ Any language with a WebSocket library (Python, Rust, Node.js, `websocat`) can ta
 
 ## 7. Agent Harness & Desktop App UI Protocol (`agent.*` over RTVI)
 
-When pairing PipeGo with a Pi Agent Harness (`harness/pi/rpc`, `harness/pi/embed`, or `harness/pi/durable` — see [Pi Agent Harness Guide](pi-harness.md)), **no client SDK fork is required**. Official Pipecat JS/React/iOS/Android/C++ SDKs and PipeGo's Go `client` exchange structured `agent.*` events over standard RTVI v1.0 `server-message` / `client-message` channels:
+When pairing Pipego with a Pi Agent Harness (`harness/pi/rpc`, `harness/pi/embed`, or `harness/pi/durable` — see [Pi Agent Harness Guide](pi-harness.md)), **no client SDK fork is required**. Official Pipecat JS/React/iOS/Android/C++ SDKs and Pipego's Go `client` exchange structured `agent.*` events over standard RTVI v1.0 `server-message` / `client-message` channels:
 
 | Direction | Subtype (`t`) | Purpose |
 | :--- | :--- | :--- |

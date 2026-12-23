@@ -1,4 +1,4 @@
-// Package harness defines PipeGo's generic Agent Harness contract and voice
+// Package harness defines Pipego's generic Agent Harness contract and voice
 // orchestration layer.
 //
 // Concrete Pi harness integrations live in subpackages so the core layer stays
@@ -15,7 +15,7 @@
 //   - Processor (Mode A): inline pipeline.Processor replacing LLMService with
 //     configurable barge-in policies (steer, abort, follow-up).
 //   - Worker & Delegation Tools (Mode B): fast-voice / slow-harness async
-//     architecture over PipeGo's worker, bus, and llm.Context tool registry.
+//     architecture over Pipego's worker, bus, and llm.Context tool registry.
 //   - RTVIBridge: bidirectional RTVI v1.0 `agent.*` server/client message
 //     bridge for multimodal voice-and-agent Desktop and Web UIs.
 package harness

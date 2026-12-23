@@ -1,4 +1,4 @@
-// Example turn-management demonstrates PipeGo's full turn-taking stack:
+// Example turn-management demonstrates Pipego's full turn-taking stack:
 // Silero VAD, SmartTurn v3.2 semantic end-of-turn analysis, FalseInterruptionGuard
 // (pause/resume + backchannel boundary), DynamicEndpointing (EMA), UserTurnLimit,
 // and bounded SpeculationGate (mirroring Pipecat examples/turn-management).

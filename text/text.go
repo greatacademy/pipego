@@ -21,7 +21,7 @@ type ExpressiveSegment struct {
 	Value string `json:"value"`
 }
 
-// Runtime owns the compiled wazero WASM module for PipeGo's text engine.
+// Runtime owns the compiled wazero WASM module for Pipego's text engine.
 type Runtime struct {
 	rt       wazero.Runtime
 	compiled wazero.CompiledModule

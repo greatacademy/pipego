@@ -2,19 +2,19 @@
 
 > [English](AGENTS.md) | 简体中文
 
-本文件是给 AI 编码代理及贡献者的 PipeGo 仓库工作指南。如与 `docs/` 下的详细设计文档冲突，以设计文档为准，并同步更新本文件。
+本文件是给 AI 编码代理及贡献者的 Pipego 仓库工作指南。如与 `docs/` 下的详细设计文档冲突，以设计文档为准，并同步更新本文件。
 
 | 文档 | 内容 |
 | :--- | :--- |
 | [docs/architecture.zh-CN.md](docs/architecture.zh-CN.md) | 定位与原则、可行性分析、Go + Rust 混用架构、技术选型、目录结构、依赖规则与路线图 |
 | [docs/pi-harness.zh-CN.md](docs/pi-harness.zh-CN.md) | Pi Agent Harness 集成指南（`pi/rpc`、`pi/embed`、`pi/durable`）、模式 A/B 编排、跨重启审批与 CLI 用法 |
-| [docs/pipecat-parity.zh-CN.md](docs/pipecat-parity.zh-CN.md) | Pipecat（`v1.19.0`）→ PipeGo 功能与测试对照矩阵 |
+| [docs/pipecat-parity.zh-CN.md](docs/pipecat-parity.zh-CN.md) | Pipecat（`v1.19.0`）→ Pipego 功能与测试对照矩阵 |
 | [docs/livekit-inspirations.zh-CN.md](docs/livekit-inspirations.zh-CN.md) | 参考 LiveKit（`v1.14.1`）与 LiveKit Agents（`livekit-agents@1.9.6`）的架构与工程借鉴设计 |
 | [docs/client-integration.zh-CN.md](docs/client-integration.zh-CN.md) | Pipecat 官方全平台 SDK（JS、React、React Native、iOS、Android、C++）、LiveKit SDK、Go `client` 与 `/start` + RTVI 接入指南 |
 
 ## 项目概览
 
-PipeGo 是面向实时语音与多模态对话式 AI Agent 的高并发、低延迟 Go 框架与运行时，受 [Pipecat](https://github.com/pipecat-ai/pipecat) 启发，采用现代 **Go + 精准混用 Rust** 的技术栈。
+Pipego 是面向实时语音与多模态对话式 AI Agent 的高并发、低延迟 Go 框架与运行时，受 [Pipecat](https://github.com/pipecat-ai/pipecat) 启发，采用现代 **Go + 精准混用 Rust** 的技术栈。
 
 ## 环境与常用命令
 
@@ -33,7 +33,7 @@ pnpm nx show projects                                 # 列出自动推断的项
 ## Go 约定
 
 ### 模块与依赖
-- PipeGo 采用地道 Go 根目录布局，收敛为 **15 个 Go 模块**（`go` 版本统一为 `1.27.5`）：
+- Pipego 采用地道 Go 根目录布局，收敛为 **15 个 Go 模块**（`go` 版本统一为 `1.27.5`）：
   - **根模块**（`github.com/greatacademy/pipego`，零 `replace` 指令）：包含全部轻量核心包（`audio`、`bus`、`bus/pgmq`、`classifiers`、`eval`、`expressive`、`flows`、`frames`、`harness`、`harness/pi/rpc`、`llm`、`otel`、`pipeline`、`proto`、`rtvi`、`turns`、`worker`）、全部 11 个 `providers/*` 及轻量传输层（`transports/{avatar,daily,local,moq,websocket}`）。
   - **14 个可选/重型子模块**：`bus/nats`、`bus/valkey`、`transports/webrtc`、`transports/whatsapp`、`transports/livekit`、`transports/sip`、`client`、`dsp`、`text`、`smartturn`、`harness/pi/durable`、`harness/pi/embed`、`cmd/pipego` 与 `examples`。
 - 子模块的仓库内依赖**同时**写入 `go.work` 和各自 `go.mod` 的 `require` + 相对路径 `replace`，确保 `GOWORK=off go mod tidy` 正常工作：

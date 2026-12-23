@@ -12,18 +12,18 @@ import (
 )
 
 const (
-	// EnvPipeGoHome overrides the PipeGo CLI home directory.
-	EnvPipeGoHome = "PIPEGO_HOME"
+	// EnvPipegoHome overrides the Pipego CLI home directory.
+	EnvPipegoHome = "PIPEGO_HOME"
 	// EnvNoGlobalConfig disables loading $PIPEGO_HOME/config.{yaml,yml,toml,json} when truthy.
 	EnvNoGlobalConfig = "PIPEGO_NO_GLOBAL_CONFIG"
 
 	smartTurnModelFileName = "smart-turn-v3.2-cpu.onnx"
 )
 
-// PipeGoHome describes the resolved PipeGo CLI home directory layout.
+// PipegoHome describes the resolved Pipego CLI home directory layout.
 // Directories are never created automatically during resolution; callers must
 // create them lazily via EnsureDir only when writing persistent state or cache.
-type PipeGoHome struct {
+type PipegoHome struct {
 	Root          string `json:"root"`
 	Source        string `json:"source"` // "flag", "env", "xdg", or "default"
 	ConfigFile    string `json:"config_file,omitempty"`
@@ -40,7 +40,7 @@ type PipeGoHome struct {
 	DurableDBPath string `json:"durable_db_path"`
 }
 
-// ResolveHome determines the active PipeGo CLI home directory using the precedence:
+// ResolveHome determines the active Pipego CLI home directory using the precedence:
 //
 //  1. Explicit flag override (--home)
 //  2. PIPEGO_HOME environment variable
@@ -48,26 +48,26 @@ type PipeGoHome struct {
 //  4. ~/.pipego
 //
 // ResolveHome is strictly read-only and never creates directories on disk.
-func ResolveHome(flagOverride string) (PipeGoHome, error) {
+func ResolveHome(flagOverride string) (PipegoHome, error) {
 	var raw, source string
 	switch {
 	case strings.TrimSpace(flagOverride) != "":
 		raw = strings.TrimSpace(flagOverride)
 		source = "flag"
-	case strings.TrimSpace(os.Getenv(EnvPipeGoHome)) != "":
-		raw = strings.TrimSpace(os.Getenv(EnvPipeGoHome))
+	case strings.TrimSpace(os.Getenv(EnvPipegoHome)) != "":
+		raw = strings.TrimSpace(os.Getenv(EnvPipegoHome))
 		source = "env"
 	case strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")) != "":
 		xdg, err := expandTilde(strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")))
 		if err != nil {
-			return PipeGoHome{}, fmt.Errorf("expand XDG_CONFIG_HOME: %w", err)
+			return PipegoHome{}, fmt.Errorf("expand XDG_CONFIG_HOME: %w", err)
 		}
 		raw = filepath.Join(xdg, "pipego")
 		source = "xdg"
 	default:
 		userHome, err := os.UserHomeDir()
 		if err != nil {
-			return PipeGoHome{}, fmt.Errorf("resolve user home directory: %w", err)
+			return PipegoHome{}, fmt.Errorf("resolve user home directory: %w", err)
 		}
 		raw = filepath.Join(userHome, ".pipego")
 		source = "default"
@@ -75,7 +75,7 @@ func ResolveHome(flagOverride string) (PipeGoHome, error) {
 
 	expanded, err := expandTilde(raw)
 	if err != nil {
-		return PipeGoHome{}, fmt.Errorf("expand pipego home %q: %w", raw, err)
+		return PipegoHome{}, fmt.Errorf("expand pipego home %q: %w", raw, err)
 	}
 	root := filepath.Clean(expanded)
 	if abs, absErr := filepath.Abs(root); absErr == nil {
@@ -86,7 +86,7 @@ func ResolveHome(flagOverride string) (PipeGoHome, error) {
 	dataDir := filepath.Join(root, "data")
 	agentDir := filepath.Join(root, "agent")
 
-	home := PipeGoHome{
+	home := PipegoHome{
 		Root:          root,
 		Source:        source,
 		ModelsDir:     modelsDir,
@@ -106,7 +106,7 @@ func ResolveHome(flagOverride string) (PipeGoHome, error) {
 }
 
 // Exists reports whether the resolved home root directory currently exists on disk.
-func (h PipeGoHome) Exists() bool {
+func (h PipegoHome) Exists() bool {
 	if h.Root == "" {
 		return false
 	}
@@ -116,7 +116,7 @@ func (h PipeGoHome) Exists() bool {
 
 // EnsureDir lazily creates dir (and any missing parent directories) with owner-only
 // 0700 permissions.
-func (h PipeGoHome) EnsureDir(dir string) error {
+func (h PipegoHome) EnsureDir(dir string) error {
 	if strings.TrimSpace(dir) == "" {
 		return nil
 	}
@@ -128,7 +128,7 @@ func (h PipeGoHome) EnsureDir(dir string) error {
 
 // ResolveAutoPath expands "auto" (case-insensitive) to autoTarget, keeps empty strings
 // empty (feature disabled), and expands leading "~" on explicit paths.
-func (h PipeGoHome) ResolveAutoPath(val, autoTarget string) string {
+func (h PipegoHome) ResolveAutoPath(val, autoTarget string) string {
 	trimmed := strings.TrimSpace(val)
 	if trimmed == "" {
 		return ""
@@ -144,7 +144,7 @@ func (h PipeGoHome) ResolveAutoPath(val, autoTarget string) string {
 
 // DiscoverSmartTurnModel returns the path to $PIPEGO_HOME/models/smart-turn-v3.2-cpu.onnx
 // if present as a regular file, or "" otherwise.
-func (h PipeGoHome) DiscoverSmartTurnModel() string {
+func (h PipegoHome) DiscoverSmartTurnModel() string {
 	if h.ModelsDir == "" {
 		return ""
 	}
@@ -158,7 +158,7 @@ func (h PipeGoHome) DiscoverSmartTurnModel() string {
 // DiscoverNativeLib looks for a platform-specific shared library matching baseName
 // (e.g. "libpipego_smartturn", "libpipego_moq", "libpipego_daily", "libdaily_core")
 // inside $PIPEGO_HOME/models/lib/.
-func (h PipeGoHome) DiscoverNativeLib(baseName string) string {
+func (h PipegoHome) DiscoverNativeLib(baseName string) string {
 	if h.NativeLibDir == "" || strings.TrimSpace(baseName) == "" {
 		return ""
 	}
@@ -171,9 +171,9 @@ func (h PipeGoHome) DiscoverNativeLib(baseName string) string {
 	return ""
 }
 
-// DetectedNativeLibs returns a map of known PipeGo native bridge names to their
+// DetectedNativeLibs returns a map of known Pipego native bridge names to their
 // discovered file paths under $PIPEGO_HOME/models/lib/.
-func (h PipeGoHome) DetectedNativeLibs() map[string]string {
+func (h PipegoHome) DetectedNativeLibs() map[string]string {
 	known := []struct {
 		key      string
 		baseName string
@@ -196,7 +196,7 @@ func (h PipeGoHome) DetectedNativeLibs() map[string]string {
 // without overriding explicit PIPEGO_SMARTTURN_* or PIPEGO_NATIVE_CACHE_DIR env vars.
 // Set allowCacheWrite=false in read-only diagnostic commands so $PIPEGO_HOME/cache is
 // never created unexpectedly.
-func (h PipeGoHome) SmartTurnOptions(allowCacheWrite bool) []smartturn.NativeOption {
+func (h PipegoHome) SmartTurnOptions(allowCacheWrite bool) []smartturn.NativeOption {
 	var opts []smartturn.NativeOption
 	if strings.TrimSpace(os.Getenv(smartturn.EnvLibraryPath)) == "" {
 		if lib := h.DiscoverNativeLib("libpipego_smartturn"); lib != "" {

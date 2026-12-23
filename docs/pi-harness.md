@@ -2,7 +2,7 @@
 
 > English | [简体中文](pi-harness.zh-CN.md)
 
-PipeGo separates real-time multimodal voice pipelines (`frames`, `pipeline`, `turns`, `transports`, `providers`) from stateful coding and tool-executing agents through a provider-neutral **`harness`** layer, with first-class **Pi** integrations across three runtime topologies.
+Pipego separates real-time multimodal voice pipelines (`frames`, `pipeline`, `turns`, `transports`, `providers`) from stateful coding and tool-executing agents through a provider-neutral **`harness`** layer, with first-class **Pi** integrations across three runtime topologies.
 
 ---
 
@@ -32,7 +32,7 @@ harness/                      # [Root module, zero external deps]
 
 ## 2. Two Voice Orchestration Patterns
 
-PipeGo supports both tight inline wiring and decoupled foreground/background execution over the exact same `harness.Session` interface:
+Pipego supports both tight inline wiring and decoupled foreground/background execution over the exact same `harness.Session` interface:
 
 ### Mode A — Inline Processor (`harness_mode: inline`)
 ```
@@ -85,7 +85,7 @@ When running `harness/pi/durable` with `ApprovalPolicy` (`none`, `risky`, or `al
 
 1. Before a gated tool executes (e.g. `bash` under `risky`), the durable `BeforeTool` hook records approval metadata into the task's committed memo and returns `GateSleep` waiting on a typed approval signal (with a deadline fixed via `MemoCandidate`).
 2. The task parks cleanly in SQLite/JSONL, and any connected client immediately receives `agent.ui.request` (`method: "confirm"`).
-3. **If the PipeGo process restarts while waiting**: reopening the same `state.db` preserves the parked task. Reconnecting clients automatically receive the pending `agent.ui.request`, and operators can inspect or resolve approvals offline from the CLI.
+3. **If the Pipego process restarts while waiting**: reopening the same `state.db` preserves the parked task. Reconnecting clients automatically receive the pending `agent.ui.request`, and operators can inspect or resolve approvals offline from the CLI.
 4. Approving via voice/RTVI (`Session.RespondUI`) or CLI (`pipego agent approve <id>`) delivers the durable signal, waking the task from its exact checkpoint to execute the tool and stream the final answer.
 
 ---

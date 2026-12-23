@@ -1,10 +1,10 @@
-# Pipecat → PipeGo Feature & Test Parity
+# Pipecat → Pipego Feature & Test Parity
 
 > English | [简体中文](pipecat-parity.zh-CN.md)
 
 > Related: [Architecture Blueprint](architecture.md) · [LiveKit & LiveKit Agents Inspirations](livekit-inspirations.md) · [AGENTS.md](../AGENTS.md)
 
-This matrix tracks complete subsystem and unit-test parity between upstream [Pipecat](https://github.com/pipecat-ai/pipecat) and **PipeGo**.
+This matrix tracks complete subsystem and unit-test parity between upstream [Pipecat](https://github.com/pipecat-ai/pipecat) and **Pipego**.
 
 | Upstream Reference | Repository | Release / Tag | Commit |
 | :--- | :--- | :--- | :--- |
@@ -15,7 +15,7 @@ Status legend:
 * `Partial`: Core implemented; additional subsystem components or upstream tests remaining.
 * `Planned`: Scheduled for implementation.
 
-| Subsystem | PipeGo Module | Status | Upstream Reference Tests | PipeGo Tests |
+| Subsystem | Pipego Module | Status | Upstream Reference Tests | Pipego Tests |
 | :--- | :--- | :--- | :--- | :--- |
 | **Protobuf Contracts** (`frames/frames.proto`, bus/control RPC) | `proto` | Done | `test_bus_json_serializer.py` | `buf lint`, `proto/gen/go/...` |
 | **Frames, Multimodal, Perception & Audio Pool** (`frames/frames.py`) | `frames` | Done | `test_frames_interruptible.py`, `test_frames_input_output.py` | `frames/frame_test.go`, `frames/parity_test.go` |
@@ -48,9 +48,9 @@ Status legend:
 
 ## Runnable Examples Catalog (`examples/*`)
 
-Rather than duplicating provider permutations, PipeGo ships **19 standalone Go module examples** covering every distinct Pipecat / `pipecat-examples` backend domain plus LiveKit-inspired production reliability patterns, all runnable and verifiable offline via `go test -race ./...`:
+Rather than duplicating provider permutations, Pipego ships **19 standalone Go module examples** covering every distinct Pipecat / `pipecat-examples` backend domain plus LiveKit-inspired production reliability patterns, all runnable and verifiable offline via `go test -race ./...`:
 
-| PipeGo Example | Pipecat / LiveKit Domain | Capabilities Demonstrated |
+| Pipego Example | Pipecat / LiveKit Domain | Capabilities Demonstrated |
 | :--- | :--- | :--- |
 | `examples/voice-bot` | `getting-started/`, `voice/` | Core end-to-end real-time voice pipeline |
 | `examples/function-calling` | `function-calling/` | Tool schema registration, invocation & wait reassurance |

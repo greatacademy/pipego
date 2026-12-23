@@ -2,7 +2,7 @@
 
 > [English](pi-harness.md) | 简体中文
 
-PipeGo 通过供应商无关的 **`harness`** 抽象层，将实时多模态语音管线（`frames`、`pipeline`、`turns`、`transports`、`providers`）与有状态的编码/工具执行 Agent 解耦，并提供三种不同运行形态的一等 **Pi** 集成。
+Pipego 通过供应商无关的 **`harness`** 抽象层，将实时多模态语音管线（`frames`、`pipeline`、`turns`、`transports`、`providers`）与有状态的编码/工具执行 Agent 解耦，并提供三种不同运行形态的一等 **Pi** 集成。
 
 ---
 
@@ -85,7 +85,7 @@ $PIPEGO_HOME/
 
 1. 当模型调用命中风险策略的工具（如 `risky` 策略下的 `bash`）时，Durable `BeforeTool` Hook 将待审批元数据写入任务的持久化 Memo，并返回 `GateSleep` 等待类型化审批信号（通过 `MemoCandidate` 固化超时截止时间）。
 2. 工具任务安全挂起至 SQLite/JSONL，同时向在线客户端推送 `agent.ui.request`（`method: "confirm"`）。
-3. **即使等待审批期间 PipeGo 服务完整重启**：重启打开同一份 `state.db` 后挂起任务完好保留；客户端重连会立即重新收到待确认请求，管理员也可随时通过 CLI 查看并审批。
+3. **即使等待审批期间 Pipego 服务完整重启**：重启打开同一份 `state.db` 后挂起任务完好保留；客户端重连会立即重新收到待确认请求，管理员也可随时通过 CLI 查看并审批。
 4. 通过语音/RTVI（`Session.RespondUI`）或 CLI（`pipego agent approve <id>`）下发审批信号后，Durable 调度器从精确 checkpoint 唤醒任务、执行工具并流式输出最终回复。
 
 ---

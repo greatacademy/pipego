@@ -74,7 +74,7 @@ func TestUserAggregatorToolResultRunLLMFlag(t *testing.T) {
 // source: tests/test_context_summarization.py
 func TestContextSummarizationPreservesSystemAndRecentMessages(t *testing.T) {
 	lctx := llm.NewContext(
-		llm.Message{Role: llm.RoleSystem, Content: "You are PipeGo."},
+		llm.Message{Role: llm.RoleSystem, Content: "You are Pipego."},
 		llm.Message{Role: llm.RoleUser, Content: "m1"},
 		llm.Message{Role: llm.RoleAssistant, Content: "r1"},
 		llm.Message{Role: llm.RoleUser, Content: "m2"},
@@ -93,7 +93,7 @@ func TestContextSummarizationPreservesSystemAndRecentMessages(t *testing.T) {
 	}
 	msgs := lctx.Messages()
 	// Expected: [system prompt, summary, r2, latest]
-	if len(msgs) != 4 || msgs[0].Content != "You are PipeGo." || msgs[3].Content != "latest" {
+	if len(msgs) != 4 || msgs[0].Content != "You are Pipego." || msgs[3].Content != "latest" {
 		t.Fatalf("unexpected summarized messages: %+v", msgs)
 	}
 }

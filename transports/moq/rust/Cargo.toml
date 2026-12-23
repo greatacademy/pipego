@@ -3,7 +3,7 @@ name = "pipego-moq"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-description = "Standard MoQ-Lite / IETF MoQ + Hang media and transcript transport bridge for PipeGo"
+description = "Standard MoQ-Lite / IETF MoQ + Hang media and transcript transport bridge for Pipego"
 
 [workspace]
 

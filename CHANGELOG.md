@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to PipeGo will be documented in this file.
+All notable changes to Pipego will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [v0.1.0] - 2026-12-22
 
-Initial public release of **PipeGo** — a high-concurrency, low-latency Go (`CGO_ENABLED=0`) + targeted Rust framework and runtime for real-time voice and multimodal conversational AI agents, inspired by Pipecat (`v1.19.0`) and LiveKit / LiveKit Agents (`v1.14.1` / `1.9.6`).
+Initial public release of **Pipego** — a high-concurrency, low-latency Go (`CGO_ENABLED=0`) + targeted Rust framework and runtime for real-time voice and multimodal conversational AI agents, inspired by Pipecat (`v1.19.0`) and LiveKit / LiveKit Agents (`v1.14.1` / `1.9.6`).
 
 ### Highlights
 
@@ -42,7 +42,7 @@ Initial public release of **PipeGo** — a high-concurrency, low-latency Go (`CG
   - **LiveKit (`transports/livekit`)**, **SIP/SRTP (`transports/sip`)**, **WhatsApp Business Calling (`transports/whatsapp`)**, **Local (`transports/local`)**, and **Video Avatars (`transports/avatar`: Tavus, HeyGen, LemonSlice)**.
   - **Daily (`transports/daily` + `daily/rust`)**: Daily REST client + zero-CGO `purego` runtime `libdaily_core` WebRTC bridge.
   - **MoQ (`transports/moq` + `moq/rust`)**: Standard MoQ-Lite / Hang Rust bridge (`moq-net` + `hang` via `purego`) compatible with `@pipecat-ai/moq-transport`.
-  - **RTVI v1.0 (`rtvi/`) & `/start` Protocol**: Direct compatibility with official Pipecat JS, React, React Native, iOS, Android, and C++ SDKs plus PipeGo's Go `client/`.
+  - **RTVI v1.0 (`rtvi/`) & `/start` Protocol**: Direct compatibility with official Pipecat JS, React, React Native, iOS, Android, and C++ SDKs plus Pipego's Go `client/`.
 - **AI Providers (11 Packages in Root Module)**:
   - OpenAI (Chat, Responses API `/v1/responses`, Whisper STT, ImageGen, TTS, Realtime WS), Anthropic, Google (Gemini SSE + Gemini Live WS), AWS (zero-SDK SigV4 Bedrock Converse, Polly, Transcribe), Deepgram, Cartesia, ElevenLabs, Azure (Speech TTS/STT + Azure AI Foundry Voice Live S2S WS), AssemblyAI, `speechextra` (Gladia, Soniox, Speechmatics, Fish Audio, MiniMax, Rime), and `openaicompat` (15 presets).
 - **CLI & Behavioral Evals (`cmd/pipego`, `eval/`)**:

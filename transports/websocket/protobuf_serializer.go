@@ -21,7 +21,7 @@ type ProtobufSerializer struct {
 	SampleRate int
 }
 
-// Serialize encodes PipeGo frames into Pipecat's binary Protobuf Frame envelope.
+// Serialize encodes Pipego frames into Pipecat's binary Protobuf Frame envelope.
 func (s ProtobufSerializer) Serialize(frame frames.Frame) ([]byte, bool, bool, error) {
 	switch f := frame.(type) {
 	case *frames.OutputAudioRawFrame:
@@ -97,7 +97,7 @@ func (s ProtobufSerializer) Serialize(frame frames.Frame) ([]byte, bool, bool, e
 	}
 }
 
-// Deserialize decodes a binary Pipecat Protobuf Frame envelope into a PipeGo frame.
+// Deserialize decodes a binary Pipecat Protobuf Frame envelope into a Pipego frame.
 func (s ProtobufSerializer) Deserialize(payload []byte, binary bool) (frames.Frame, error) {
 	if !binary {
 		// Fall back gracefully if a client sends raw JSON text RTVI messages.

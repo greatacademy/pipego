@@ -38,7 +38,7 @@ type Config struct {
 }
 
 // Transport bridges a Pion WebRTC PeerConnection (wideband Opus/G.722/G.711 audio,
-// VP8/H.264 video tracks, and RTVI DataChannel) to PipeGo Input and paced Output processors.
+// VP8/H.264 video tracks, and RTVI DataChannel) to Pipego Input and paced Output processors.
 type Transport struct {
 	cfg Config
 

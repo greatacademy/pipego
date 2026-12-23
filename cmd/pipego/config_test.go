@@ -11,10 +11,10 @@ import (
 )
 
 func TestTOMLEnvHierarchicalConfigAndWebRTCUI(t *testing.T) {
-	t.Setenv(EnvPipeGoHome, t.TempDir())
+	t.Setenv(EnvPipegoHome, t.TempDir())
 	tomlPath := filepath.Join(t.TempDir(), "bot.toml")
 	tomlContent := `
-# Sample PipeGo TOML config
+# Sample Pipego TOML config
 addr = ":8088"
 transport = "webrtc"
 stt = "gladia"
@@ -57,7 +57,7 @@ smartturn_enabled = true
 	// Verify GET /webrtc-ui developer playground is mounted.
 	recUI := httptest.NewRecorder()
 	handler.ServeHTTP(recUI, httptest.NewRequest(http.MethodGet, "/webrtc-ui", nil))
-	if recUI.Code != http.StatusOK || !strings.Contains(recUI.Body.String(), "PipeGo WebRTC") {
+	if recUI.Code != http.StatusOK || !strings.Contains(recUI.Body.String(), "Pipego WebRTC") {
 		t.Fatalf("unexpected /webrtc-ui response: code=%d body=%s", recUI.Code, recUI.Body.String())
 	}
 

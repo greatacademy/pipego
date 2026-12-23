@@ -1,5 +1,5 @@
 // Command pi-voice-agent demonstrates integrating Pi as an Agent Harness
-// inside a PipeGo voice server over Pi JSONL RPC (`harness/pi/rpc`),
+// inside a Pipego voice server over Pi JSONL RPC (`harness/pi/rpc`),
 // supporting both Mode A (inline Processor) and Mode B (fast-voice foreground +
 // asynchronous background harness Worker).
 //

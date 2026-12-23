@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Multi-module Go release helper for PipeGo.
+# Multi-module Go release helper for Pipego.
 #
 # Usage:
 #   ./scripts/release.sh prepare v0.1.0   # Strip submodule replace directives, commit, tag all 12 modules, then restore local dev replace directives
@@ -144,14 +144,14 @@ ver = sys.argv[1]
 p = pathlib.Path("cmd/pipego/init_cmd.go")
 s = p.read_text()
 new_s, n = re.subn(
-    r'const defaultPipeGoVersion = "v[^"]+"',
-    f'const defaultPipeGoVersion = "{ver}"',
+    r'const defaultPipegoVersion = "v[^"]+"',
+    f'const defaultPipegoVersion = "{ver}"',
     s,
 )
 if n != 1:
-    raise SystemExit(f"expected 1 defaultPipeGoVersion constant in {p}, found {n}")
+    raise SystemExit(f"expected 1 defaultPipegoVersion constant in {p}, found {n}")
 p.write_text(new_s)
-print(f"Updated {p} defaultPipeGoVersion -> {ver}")
+print(f"Updated {p} defaultPipegoVersion -> {ver}")
 PY
 }
 

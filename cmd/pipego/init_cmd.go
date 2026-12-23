@@ -10,7 +10,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const defaultPipeGoVersion = "v0.1.1"
+const defaultPipegoVersion = "v0.1.1"
 
 type initOptions struct {
 	Name              string
@@ -47,7 +47,7 @@ func newInitCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "init [project-name]",
-		Short: "Scaffold a PipeGo voice agent project (with bot.yaml, .env.example, AGENTS.md, Dockerfile)",
+		Short: "Scaffold a Pipego voice agent project (with bot.yaml, .env.example, AGENTS.md, Dockerfile)",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if listOptions {
@@ -66,7 +66,7 @@ func newInitCmd() *cobra.Command {
 			if err := scaffoldProjectWithOptions(opts); err != nil {
 				return err
 			}
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Created PipeGo %s project %q in %s\n", opts.Mode, opts.Name, opts.Dir)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Created Pipego %s project %q in %s\n", opts.Mode, opts.Name, opts.Dir)
 			return nil
 		},
 	}
@@ -95,7 +95,7 @@ func newInitCmd() *cobra.Command {
 			if err := scaffoldProjectWithOptions(qs); err != nil {
 				return err
 			}
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Created PipeGo quickstart project in %s\n", qs.Dir)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Created Pipego quickstart project in %s\n", qs.Dir)
 			return nil
 		},
 	}
@@ -128,7 +128,7 @@ func renderEnvExample(opts initOptions) string {
 	}
 
 	var b strings.Builder
-	b.WriteString("# PipeGo provider credentials — copy to .env and fill in keys\n")
+	b.WriteString("# Pipego provider credentials — copy to .env and fill in keys\n")
 	for _, k := range keys {
 		fmt.Fprintf(&b, "%s=\n", k)
 	}
@@ -312,7 +312,7 @@ func scaffoldProjectWithOptions(opts initOptions) error {
 go 1.27.5
 
 require github.com/greatacademy/pipego %s
-`, opts.Name, defaultPipeGoVersion),
+`, opts.Name, defaultPipegoVersion),
 		"bot.yaml":     renderBotYAML(opts),
 		".env.example": renderEnvExample(opts),
 		"AGENTS.md":    renderProjectAgentsMD(opts),
@@ -337,7 +337,7 @@ Scaffolded with `+"`pipego init`"+` (mode: `+"`%s`"+`, transport: `+"`%s`"+`).
 
 `+"```bash"+`
 cp .env.example .env
-# Fill in required API keys, then run with the PipeGo binary:
+# Fill in required API keys, then run with the Pipego binary:
 pipego serve --config bot.yaml
 
 # Or build and run the standalone Go server:

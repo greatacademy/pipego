@@ -4,13 +4,13 @@
 
 > 相关文档：[架构蓝图](architecture.zh-CN.md) · [Pipecat 功能与测试对照表](pipecat-parity.zh-CN.md) · [LiveKit 架构借鉴设计](livekit-inspirations.zh-CN.md)
 
-PipeGo 完整实现标准 **RTVI**、**SmallWebRTC**、**WebSocket（Protobuf 与 JSON）**、**Daily（`libdaily_core`）**、**MoQ-Lite / Hang** 与 **LiveKit** 线协议。Pipecat 官方全平台客户端 SDK（Web、React、React Native、iOS、Android、C++）以及 LiveKit SDK、PipeGo 纯 Go 客户端均可零改造直接接入。
+Pipego 完整实现标准 **RTVI**、**SmallWebRTC**、**WebSocket（Protobuf 与 JSON）**、**Daily（`libdaily_core`）**、**MoQ-Lite / Hang** 与 **LiveKit** 线协议。Pipecat 官方全平台客户端 SDK（Web、React、React Native、iOS、Android、C++）以及 LiveKit SDK、Pipego 纯 Go 客户端均可零改造直接接入。
 
 ---
 
 ## 1. 客户端与传输层兼容总览
 
-| 客户端 SDK | 平台 / 语言 | 支持的传输层 | 对应 PipeGo 服务端模块 / 模式 |
+| 客户端 SDK | 平台 / 语言 | 支持的传输层 | 对应 Pipego 服务端模块 / 模式 |
 | :--- | :--- | :--- | :--- |
 | **`@pipecat-ai/client-js`** | Web / TypeScript / JS | SmallWebRTC、WebSocket（Protobuf）、Daily、MoQ-Lite/Hang | `pipego serve`（`webrtc`、`ws --ws-serializer protobuf`）、`transports/{daily,moq}` |
 | **`@pipecat-ai/client-react`** | React / Next.js | 与 `@pipecat-ai/client-js` 相同 | 同上 |
@@ -71,7 +71,7 @@ pipego serve \
 
 #### SmallWebRTC（单机直连推荐）
 
-PipeGo 的 `transports/webrtc` 完整实现 SmallWebRTC DataChannel 带内信令契约：`"ping: <ts>"` → `"pong: <ts>"` 保活、`signalling` `trackStatus`、`renegotiate` 以及断开时的 `peerLeft`。
+Pipego 的 `transports/webrtc` 完整实现 SmallWebRTC DataChannel 带内信令契约：`"ping: <ts>"` → `"pong: <ts>"` 保活、`signalling` `trackStatus`、`renegotiate` 以及断开时的 `peerLeft`。
 
 ```ts
 import { PipecatClient } from "@pipecat-ai/client-js";
@@ -84,7 +84,7 @@ const client = new PipecatClient({
   enableMic: true,
   enableCam: false,
   callbacks: {
-    onBotReady: () => console.log("Connected to PipeGo!"),
+    onBotReady: () => console.log("Connected to Pipego!"),
     onUserTranscript: (t) => console.log("User:", t.text),
     onBotLlmText: (t) => console.log("Bot:", t.text),
   },
@@ -114,7 +114,7 @@ await client.connect();
 
 #### Daily（`@pipecat-ai/daily-transport`）
 
-当 PipeGo 后端通过 `daily.NewNativeTransport` 加入 Daily 房间时：
+当 Pipego 后端通过 `daily.NewNativeTransport` 加入 Daily 房间时：
 
 ```ts
 import { PipecatClient } from "@pipecat-ai/client-js";
@@ -129,7 +129,7 @@ await client.connect({ url: "https://your-domain.daily.co/room", token: "<meetin
 
 #### MoQ-Lite / Hang（`@pipecat-ai/moq-transport`）
 
-当 PipeGo 后端通过 `moq.NewNativeTransport` 接入 MoQ Relay 时：
+当 Pipego 后端通过 `moq.NewNativeTransport` 接入 MoQ Relay 时：
 
 ```ts
 import { PipecatClient } from "@pipecat-ai/client-js";
@@ -260,10 +260,10 @@ client.startBotAndConnect(
 
 ### 3.6 C++（`pipecat-client-cxx`）
 
-`pipecat-client-cxx` 内置的两种 Transport 均已与 PipeGo 完整互通：
+`pipecat-client-cxx` 内置的两种 Transport 均已与 Pipego 完整互通：
 
 1. **`pipecat::WebSocketTransport`（Protobuf）**：直连 `pipego serve --transport ws --ws-serializer protobuf`（支持 `POST /start` 引导或直连 `ws://<host>:7860/ws`）。
-2. **`pipecat::DailyTransport`（`libdaily_core`）**：直接加入由 PipeGo `daily.NewNativeTransport` 托管的 Daily 房间。
+2. **`pipecat::DailyTransport`（`libdaily_core`）**：直接加入由 Pipego `daily.NewNativeTransport` 托管的 Daily 房间。
 
 ```cpp
 #include <pipecat/pipecat.h>
@@ -286,7 +286,7 @@ client.send_text("Hello from C++!");
 
 ## 4. 纯 Go 客户端与高并发压测库（`client`）
 
-PipeGo 提供零 CGO 的纯 Go 客户端库 `client`，适用于 Go 微服务、机器人/嵌入式 Linux 终端、自动化端到端测试与单机高并发压测：
+Pipego 提供零 CGO 的纯 Go 客户端库 `client`，适用于 Go 微服务、机器人/嵌入式 Linux 终端、自动化端到端测试与单机高并发压测：
 
 - **RTVI WebSocket（`client.DialRTVI`）**：
   ```go
@@ -309,7 +309,7 @@ PipeGo 提供零 CGO 的纯 Go 客户端库 `client`，适用于 Go 微服务、
 
 ## 5. 多人房间与全球边缘 WebRTC（LiveKit SDK）
 
-使用 `transports/livekit` 部署时，Web、iOS、Android、Flutter、C++、Unity 客户端直接使用 LiveKit 官方客户端 SDK 连接 LiveKit Server，PipeGo 以 Agent 参与者身份加入同一房间即可。
+使用 `transports/livekit` 部署时，Web、iOS、Android、Flutter、C++、Unity 客户端直接使用 LiveKit 官方客户端 SDK 连接 LiveKit Server，Pipego 以 Agent 参与者身份加入同一房间即可。
 
 ---
 
@@ -320,7 +320,7 @@ PipeGo 提供零 CGO 的纯 Go 客户端库 `client`，适用于 Go 微服务、
 ```json
 // Client -> Server
 {"label": "rtvi-ai", "type": "client-ready", "id": "1"}
-{"label": "rtvi-ai", "type": "send-text", "id": "2", "data": {"content": "你好 PipeGo"}}
+{"label": "rtvi-ai", "type": "send-text", "id": "2", "data": {"content": "你好 Pipego"}}
 
 // Server -> Client
 {"label": "rtvi-ai", "type": "bot-ready", "id": "1", "data": {"version": "1.1.0"}}
@@ -331,7 +331,7 @@ PipeGo 提供零 CGO 的纯 Go 客户端库 `client`，适用于 Go 微服务、
 
 ## 7. Agent Harness 与桌面端工作台协议（基于 RTVI `agent.*`）
 
-将 PipeGo 与 Pi Agent Harness（根模块 `harness/pi/rpc`、可选子模块 `harness/pi/embed` 或 `harness/pi/durable`，详见 [Pi Agent Harness 指南](pi-harness.zh-CN.md)）结合时，**无需修改或 fork 任何官方客户端 SDK**。所有 Pipecat 官方 SDK（JS、React、iOS、Android、C++）及 PipeGo Go `client` 均直接通过标准 RTVI v1.0 的 `server-message` / `client-message` 通道收发结构化 `agent.*` 事件：
+将 Pipego 与 Pi Agent Harness（根模块 `harness/pi/rpc`、可选子模块 `harness/pi/embed` 或 `harness/pi/durable`，详见 [Pi Agent Harness 指南](pi-harness.zh-CN.md)）结合时，**无需修改或 fork 任何官方客户端 SDK**。所有 Pipecat 官方 SDK（JS、React、iOS、Android、C++）及 Pipego Go `client` 均直接通过标准 RTVI v1.0 的 `server-message` / `client-message` 通道收发结构化 `agent.*` 事件：
 
 | 方向 | 子类型（`t`） | 用途 |
 | :--- | :--- | :--- |

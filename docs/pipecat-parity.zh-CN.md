@@ -1,10 +1,10 @@
-# Pipecat → PipeGo 功能与测试对照表
+# Pipecat → Pipego 功能与测试对照表
 
 > [English](pipecat-parity.md) | 简体中文
 
 > 相关文档：[架构蓝图](architecture.zh-CN.md) · [LiveKit 与 LiveKit Agents 借鉴设计](livekit-inspirations.zh-CN.md) · [AGENTS.zh-CN.md](../AGENTS.zh-CN.md)
 
-本表跟踪上游 [Pipecat](https://github.com/pipecat-ai/pipecat) 与 **PipeGo** 之间全量核心子系统及单元测试的对齐进度。
+本表跟踪上游 [Pipecat](https://github.com/pipecat-ai/pipecat) 与 **Pipego** 之间全量核心子系统及单元测试的对齐进度。
 
 | 上游参考项目 | 仓库地址 | 参考版本 / Tag | Commit |
 | :--- | :--- | :--- | :--- |
@@ -15,7 +15,7 @@
 * `进行中`：核心已落地，仍有子组件或上游测试待补齐。
 * `计划中`：待实现。
 
-| 子系统 | PipeGo 模块 | 状态 | 上游参考测试 | PipeGo 测试 |
+| 子系统 | Pipego 模块 | 状态 | 上游参考测试 | Pipego 测试 |
 | :--- | :--- | :--- | :--- | :--- |
 | **Protobuf 契约**（`frames/frames.proto`、总线/控制面 RPC） | `proto` | 已完成 | `test_bus_json_serializer.py` | `buf lint`、`proto/gen/go/...` |
 | **帧体系、多模态、感知帧与音频对象池**（`frames/frames.py`） | `frames` | 已完成 | `test_frames_interruptible.py`、`test_frames_input_output.py` | `frames/frame_test.go`、`frames/parity_test.go` |
@@ -48,9 +48,9 @@
 
 ## 可运行示例索引（`examples/*`）
 
-PipeGo 摒弃了厂商排列组合式的重复脚本，提供 **19 个独立 Go 模块示例**，覆盖 Pipecat 与 `pipecat-examples` 所有独立后端能力域及 LiveKit 借鉴的生产级可靠性模式，且全部支持离线 `go test -race ./...` 验证：
+Pipego 摒弃了厂商排列组合式的重复脚本，提供 **19 个独立 Go 模块示例**，覆盖 Pipecat 与 `pipecat-examples` 所有独立后端能力域及 LiveKit 借鉴的生产级可靠性模式，且全部支持离线 `go test -race ./...` 验证：
 
-| PipeGo 示例 | 对应 Pipecat / LiveKit 主题 | 演示核心能力 |
+| Pipego 示例 | 对应 Pipecat / LiveKit 主题 | 演示核心能力 |
 | :--- | :--- | :--- |
 | `examples/voice-bot` | `getting-started/`、`voice/` | 实时语音管道基础骨架 |
 | `examples/function-calling` | `function-calling/` | 工具注册、调用与慢工具等待安抚 |

@@ -12,7 +12,7 @@ import (
 	"github.com/greatacademy/pipego/rtvi"
 )
 
-// RunRemoteWebSocketScenario connects to a running PipeGo bot over WebSocket using
+// RunRemoteWebSocketScenario connects to a running Pipego bot over WebSocket using
 // the RTVI protocol, sends each turn's user text, collects the bot's streamed
 // response, and evaluates all assertions and optional LLM judge criteria.
 func RunRemoteWebSocketScenario(ctx context.Context, wsURL string, scenario Scenario, opts ...RunOption) (*Report, error) {

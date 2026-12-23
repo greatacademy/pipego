@@ -1,4 +1,4 @@
-// Example resilient-agent composes PipeGo's production reliability mechanisms
+// Example resilient-agent composes Pipego's production reliability mechanisms
 // inspired by LiveKit & LiveKit Agents into a single voice pipeline:
 // FallbackProcessor (FirstTokenTimeout + Sticky failover), GuardrailProcessor
 // (user-turn steer + sentence-level block), SentenceStreamPacer, FillerScheduler,

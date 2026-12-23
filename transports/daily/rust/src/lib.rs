@@ -1,4 +1,4 @@
-//! Runtime FFI bridge between PipeGo (`CGO_ENABLED=0` via `purego`) and Daily's
+//! Runtime FFI bridge between Pipego (`CGO_ENABLED=0` via `purego`) and Daily's
 //! official native WebRTC engine (`libdaily_core.{dylib,so,dll}` from `daily-core-sdk`).
 //!
 //! `libdaily_core` is loaded dynamically at runtime via `libloading`, so this

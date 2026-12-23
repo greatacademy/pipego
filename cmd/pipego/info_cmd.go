@@ -79,7 +79,7 @@ func newVersionCmd() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "version",
-		Short: "Print PipeGo CLI version and build metadata",
+		Short: "Print Pipego CLI version and build metadata",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			vi := buildVersionInfo()
 			if asJSON {
@@ -222,7 +222,7 @@ type doctorCheck struct {
 	Detail string `json:"detail"`
 }
 
-func formatHomeDoctorDetail(home PipeGoHome, noGlobal bool) string {
+func formatHomeDoctorDetail(home PipegoHome, noGlobal bool) string {
 	var parts []string
 	parts = append(parts, fmt.Sprintf("source=%s", home.Source))
 	parts = append(parts, fmt.Sprintf("exists=%t", home.Exists()))
@@ -244,7 +244,7 @@ func formatHomeDoctorDetail(home PipeGoHome, noGlobal bool) string {
 	return fmt.Sprintf("%s (%s)", home.Root, strings.Join(parts, ", "))
 }
 
-func runDoctorChecks(ctx context.Context, home PipeGoHome, noGlobal bool) []doctorCheck {
+func runDoctorChecks(ctx context.Context, home PipegoHome, noGlobal bool) []doctorCheck {
 	vi := buildVersionInfo()
 	checks := []doctorCheck{
 		{
@@ -357,7 +357,7 @@ func newDoctorCmd() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "doctor",
-		Short: "Diagnose local PipeGo runtime (PIPEGO_HOME, Silero VAD WASM, SmartTurn v3.2 ONNX, provider env vars)",
+		Short: "Diagnose local Pipego runtime (PIPEGO_HOME, Silero VAD WASM, SmartTurn v3.2 ONNX, provider env vars)",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			home, noGlobal, err := resolveCmdHome(cmd)
 			if err != nil {

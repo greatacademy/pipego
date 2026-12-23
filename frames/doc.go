@@ -1,2 +1,2 @@
-// Package frames defines the core frame types that flow through PipeGo pipelines.
+// Package frames defines the core frame types that flow through Pipego pipelines.
 package frames

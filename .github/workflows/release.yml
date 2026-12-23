@@ -176,7 +176,7 @@ jobs:
             flag { print }
           ' CHANGELOG.md > release-notes.md
           if [ ! -s release-notes.md ]; then
-            echo "PipeGo ${VERSION}" > release-notes.md
+            echo "Pipego ${VERSION}" > release-notes.md
           fi
       - name: Create or update GitHub Release
         env:
@@ -189,6 +189,6 @@ jobs:
             gh release edit "${VERSION}" --notes-file release-notes.md
           else
             gh release create "${VERSION}" release-artifacts/* \
-              --title "PipeGo ${VERSION}" \
+              --title "Pipego ${VERSION}" \
               --notes-file release-notes.md
           fi

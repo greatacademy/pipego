@@ -3,7 +3,7 @@ name = "pipego-daily"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-description = "Runtime libdaily_core bridge for PipeGo Daily transport loaded via zero-CGO purego"
+description = "Runtime libdaily_core bridge for Pipego Daily transport loaded via zero-CGO purego"
 
 [workspace]
 

@@ -105,7 +105,7 @@ func BuildSDPOfferOrAnswer(localIP string, rtpPort int, codec audio.AudioCodec, 
 	lines := []string{
 		"v=0",
 		fmt.Sprintf("o=pipego 0 0 IN IP4 %s", localIP),
-		"s=PipeGo",
+		"s=Pipego",
 		fmt.Sprintf("c=IN IP4 %s", localIP),
 		"t=0 0",
 		fmt.Sprintf("m=audio %d %s %d %d", rtpPort, proto, codec.PayloadType(), RFC2833PayloadType),
@@ -125,7 +125,7 @@ func BuildPCMUSDPAnswer(localIP string, rtpPort int) string {
 	return strings.Join([]string{
 		"v=0",
 		fmt.Sprintf("o=pipego 0 0 IN IP4 %s", localIP),
-		"s=PipeGo",
+		"s=Pipego",
 		fmt.Sprintf("c=IN IP4 %s", localIP),
 		"t=0 0",
 		fmt.Sprintf("m=audio %d RTP/AVP 0", rtpPort),
@@ -136,7 +136,7 @@ func BuildPCMUSDPAnswer(localIP string, rtpPort int) string {
 }
 
 // Transport bridges a SIP dialog + UDP RTP/SRTP stream (G.722, PCMA, PCMU, RFC 2833 DTMF)
-// to PipeGo Input and paced BaseOutputTransport processors.
+// to Pipego Input and paced BaseOutputTransport processors.
 type Transport struct {
 	cfg Config
 
@@ -158,7 +158,7 @@ type Transport struct {
 // NewTransport creates a SIP/RTP/SRTP Transport bound to an ephemeral local UDP RTP port.
 func NewTransport(cfg Config) (*Transport, error) {
 	if cfg.UserAgent == "" {
-		cfg.UserAgent = "PipeGo"
+		cfg.UserAgent = "Pipego"
 	}
 	if cfg.LocalIP == "" {
 		cfg.LocalIP = "127.0.0.1"

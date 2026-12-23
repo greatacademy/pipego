@@ -72,7 +72,7 @@ func (MessagePriority) EnumDescriptor() ([]byte, []int) {
 	return file_pipego_bus_v1_bus_proto_rawDescGZIP(), []int{0}
 }
 
-// MessageKind classifies envelopes transported over a PipeGo WorkerBus.
+// MessageKind classifies envelopes transported over a Pipego WorkerBus.
 type MessageKind int32
 
 const (

@@ -10,7 +10,7 @@ import (
 )
 
 // LoadTestConfig configures a concurrent RTVI WebSocket load test against a
-// PipeGo or Pipecat server.
+// Pipego or Pipecat server.
 type LoadTestConfig struct {
 	URL         string
 	Concurrency int

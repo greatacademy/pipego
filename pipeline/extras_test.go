@@ -46,7 +46,7 @@ func TestFrameFilterAndWakeCheckFilter(t *testing.T) {
 			t.Context(),
 			[]pipeline.Processor{wake},
 			frames.NewTranscriptionFrame("random chatter", "u1", "en"),
-			frames.NewTranscriptionFrame("Hey PipeGo what time is it", "u1", "en"),
+			frames.NewTranscriptionFrame("Hey Pipego what time is it", "u1", "en"),
 			frames.NewTranscriptionFrame("follow up question", "u1", "en"),
 		)
 		if err != nil {
@@ -58,7 +58,7 @@ func TestFrameFilterAndWakeCheckFilter(t *testing.T) {
 				trs = append(trs, tf.Text)
 			}
 		}
-		if len(trs) != 2 || trs[0] != "Hey PipeGo what time is it" || trs[1] != "follow up question" {
+		if len(trs) != 2 || trs[0] != "Hey Pipego what time is it" || trs[1] != "follow up question" {
 			t.Fatalf("WakeCheckFilter got = %v", trs)
 		}
 	})

@@ -11,7 +11,7 @@ enum MessagePriority {
   MESSAGE_PRIORITY_SYSTEM = 2;
 }
 
-// MessageKind classifies envelopes transported over a PipeGo WorkerBus.
+// MessageKind classifies envelopes transported over a Pipego WorkerBus.
 enum MessageKind {
   MESSAGE_KIND_UNSPECIFIED = 0;
   MESSAGE_KIND_FRAME = 1;

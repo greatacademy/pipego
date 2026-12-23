@@ -9,12 +9,12 @@ import (
 	"github.com/greatacademy/pipego/frames"
 )
 
-// FrameSerializer converts PipeGo frames to and from WebSocket wire payloads.
+// FrameSerializer converts Pipego frames to and from WebSocket wire payloads.
 type FrameSerializer interface {
 	// Serialize encodes frame for transmission. Returns (payload, isBinary, ok, err).
 	// If ok is false, the frame is not transmitted over the wire.
 	Serialize(frame frames.Frame) (payload []byte, binary bool, ok bool, err error)
-	// Deserialize decodes an incoming wire payload into a PipeGo frame.
+	// Deserialize decodes an incoming wire payload into a Pipego frame.
 	// Returning (nil, nil) ignores non-actionable protocol messages.
 	Deserialize(payload []byte, binary bool) (frames.Frame, error)
 }
@@ -185,7 +185,7 @@ func (t *TwilioSerializer) encodeAudio(pcm []byte, sampleRate int) ([]byte, bool
 	return b, false, true, err
 }
 
-// Deserialize converts Twilio media/dtmf/stop events into PipeGo frames.
+// Deserialize converts Twilio media/dtmf/stop events into Pipego frames.
 func (t *TwilioSerializer) Deserialize(payload []byte, _ bool) (frames.Frame, error) {
 	var ev twilioEvent
 	if err := json.Unmarshal(payload, &ev); err != nil {
@@ -304,7 +304,7 @@ func (p *PlivoSerializer) encodeAudio(pcm []byte, sampleRate int) ([]byte, bool,
 	return b, false, true, err
 }
 
-// Deserialize decodes Plivo media/stop events into PipeGo frames.
+// Deserialize decodes Plivo media/stop events into Pipego frames.
 func (p *PlivoSerializer) Deserialize(payload []byte, _ bool) (frames.Frame, error) {
 	var ev plivoEvent
 	if err := json.Unmarshal(payload, &ev); err != nil {

@@ -19,7 +19,7 @@ import (
 const rtviLabel = "rtvi-ai"
 
 // RTVIConfig configures a pure-Go RTVIClient speaking the RTVI WebSocket protocol
-// against PipeGo or Pipecat servers.
+// against Pipego or Pipecat servers.
 type RTVIConfig struct {
 	Headers          http.Header
 	HandshakeTimeout time.Duration

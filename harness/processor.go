@@ -16,7 +16,7 @@ import (
 type InterruptPolicy string
 
 const (
-	// InterruptSteer keeps the running tool/agent loop alive while PipeGo's
+	// InterruptSteer keeps the running tool/agent loop alive while Pipego's
 	// output transport flushes unplayed TTS audio; the user's next transcription
 	// is injected via Session.Steer for natural mid-flight course correction.
 	InterruptSteer InterruptPolicy = "steer"
@@ -53,7 +53,7 @@ type ProcessorConfig struct {
 	CloseSessionOnStop bool
 }
 
-// Processor implements Mode A: an inline PipeGo pipeline.Processor that drives
+// Processor implements Mode A: an inline Pipego pipeline.Processor that drives
 // an Agent Harness Session directly in place of an LLMService.
 type Processor struct {
 	*pipeline.BaseProcessor

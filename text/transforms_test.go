@@ -31,10 +31,10 @@ func TestSpokenVoiceTransforms(t *testing.T) {
 
 	chain := text.ChainTransforms(
 		text.AcronymsTransform("RTVI", "SIP"),
-		text.PronunciationsTransform(map[string]string{"PipeGo": "pipe go"}),
+		text.PronunciationsTransform(map[string]string{"Pipego": "pipe go"}),
 		text.NumbersTransform,
 	)
-	out := chain("PipeGo supports 42 RTVI and SIP calls")
+	out := chain("Pipego supports 42 RTVI and SIP calls")
 	if !strings.Contains(out, "pipe go") || !strings.Contains(out, "forty-two") || !strings.Contains(out, "R T V I") {
 		t.Fatalf("unexpected custom transform output: %q", out)
 	}

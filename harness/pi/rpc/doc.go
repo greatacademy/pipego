@@ -1,4 +1,4 @@
-// Package rpc implements PipeGo's harness.Backend over Pi headless JSONL RPC
+// Package rpc implements Pipego's harness.Backend over Pi headless JSONL RPC
 // using only the Go standard library (zero external dependencies).
 //
 // Two transports are supported:

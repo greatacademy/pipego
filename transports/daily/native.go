@@ -138,7 +138,7 @@ type nativeSessionConfigWire struct {
 	LogLevel         uint32 `json:"logLevel"`
 }
 
-// NativeTransport connects PipeGo directly to real Daily.co WebRTC rooms via
+// NativeTransport connects Pipego directly to real Daily.co WebRTC rooms via
 // libdaily_core (loaded with zero CGO through purego + transports/daily/rust),
 // interoperating directly with Pipecat's Web, iOS, Android, and C++ DailyTransport SDKs.
 type NativeTransport struct {
@@ -179,7 +179,7 @@ func NewNativeTransport(cfg NativeConfig) (*NativeTransport, error) {
 		cfg.AudioOutBitrate = 96000
 	}
 	if cfg.UserName == "" {
-		cfg.UserName = "PipeGo Bot"
+		cfg.UserName = "Pipego Bot"
 	}
 
 	audioInOn := cfg.EnableAudioIn == nil || *cfg.EnableAudioIn
@@ -608,7 +608,7 @@ func (t *NativeTransport) Close() error {
 
 // DispatchEventJSON processes one Daily Core JSON event (such as participant-joined,
 // app-message, transcription-message, dtmf-event, dialout-answered, recording-started)
-// firing configured NativeCallbacks and emitting corresponding PipeGo frames on Input().
+// firing configured NativeCallbacks and emitting corresponding Pipego frames on Input().
 func (t *NativeTransport) DispatchEventJSON(ctx context.Context, raw []byte) {
 	var ev map[string]any
 	if err := json.Unmarshal(raw, &ev); err != nil {

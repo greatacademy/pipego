@@ -1,4 +1,4 @@
-//! Standard MoQ-Lite / IETF MoQ + Hang bridge for PipeGo.
+//! Standard MoQ-Lite / IETF MoQ + Hang bridge for Pipego.
 //!
 //! Exposes a panic-safe C-ABI (`cdylib`) loaded by Go via zero-CGO `purego`.
 //! Publishes a standard `hang::Catalog` (`catalog.json`) declaring an Opus

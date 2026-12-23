@@ -53,17 +53,17 @@ type BotConfig struct {
 	HarnessDurableStore    string     `json:"harness_durable_store" yaml:"harness_durable_store"`
 	HarnessDurablePath     string     `json:"harness_durable_path" yaml:"harness_durable_path"`
 	HarnessApprovalPolicy  string     `json:"harness_approval_policy" yaml:"harness_approval_policy"`
-	Home                   PipeGoHome `json:"-" yaml:"-"`
+	Home                   PipegoHome `json:"-" yaml:"-"`
 }
 
 // LoadConfigOptions controls how LoadBotConfigWithOptions resolves global config
 // and "auto" storage directories.
 type LoadConfigOptions struct {
-	Home           PipeGoHome
+	Home           PipegoHome
 	NoGlobalConfig bool
 }
 
-// DefaultBotConfig returns sensible zero-configuration defaults for PipeGo agents.
+// DefaultBotConfig returns sensible zero-configuration defaults for Pipego agents.
 func DefaultBotConfig() BotConfig {
 	return BotConfig{
 		Addr:                   ":7860",

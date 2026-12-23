@@ -1,10 +1,10 @@
-# PipeGo 架构蓝图
+# Pipego 架构蓝图
 
 > [English](architecture.md) | 简体中文
 
 > 相关文档：[Pipecat 功能与测试对照表](pipecat-parity.zh-CN.md) · [LiveKit 与 LiveKit Agents 借鉴设计](livekit-inspirations.zh-CN.md) · [客户端接入指南](client-integration.zh-CN.md) · [AGENTS.zh-CN.md](../AGENTS.zh-CN.md)
 
-> PipeGo 是面向实时语音与多模态对话式 AI Agent 的开源、高并发、低延迟 Go 框架与运行时。它受 [Pipecat](https://github.com/pipecat-ai/pipecat) 启发，采用地道 Go 根目录布局，在现代 **Go（`CGO_ENABLED=0`）+ 精准混用 Rust** 技术栈上完整构建实时 Agent 运行时体系。
+> Pipego 是面向实时语音与多模态对话式 AI Agent 的开源、高并发、低延迟 Go 框架与运行时。它受 [Pipecat](https://github.com/pipecat-ai/pipecat) 启发，采用地道 Go 根目录布局，在现代 **Go（`CGO_ENABLED=0`）+ 精准混用 Rust** 技术栈上完整构建实时 Agent 运行时体系。
 
 ---
 
@@ -67,7 +67,7 @@ Go 掌控全部并发编排、网络传输、对话流与云端 I/O；每个混�
 
 ## 4. 仓库目录结构与依赖方向
 
-PipeGo 在 `go.work` 中组织 14 个 Go 模块——1 个轻量根模块（`github.com/greatacademy/pipego`）+ 13 个隔离的可选子模块（`[子模块]`）：
+Pipego 在 `go.work` 中组织 14 个 Go 模块——1 个轻量根模块（`github.com/greatacademy/pipego`）+ 13 个隔离的可选子模块（`[子模块]`）：
 
 ```text
 pipego/

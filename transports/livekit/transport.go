@@ -58,7 +58,7 @@ func GenerateToken(apiKey, apiSecret, roomName, identity string, ttl time.Durati
 }
 
 // Transport bridges a LiveKit Room (wideband Opus/G.722/G.711 audio, video tracks,
-// and DataPackets) to PipeGo Input and paced BaseOutputTransport processors.
+// and DataPackets) to Pipego Input and paced BaseOutputTransport processors.
 type Transport struct {
 	cfg Config
 

@@ -1,10 +1,10 @@
-# PipeGo Architecture Blueprint
+# Pipego Architecture Blueprint
 
 > English | [简体中文](architecture.zh-CN.md)
 
 > Related: [Pipecat Parity Matrix](pipecat-parity.md) · [LiveKit & LiveKit Agents Inspirations](livekit-inspirations.md) · [Client Integration Guide](client-integration.md) · [AGENTS.md](../AGENTS.md)
 
-> PipeGo is an open-source, high-concurrency, low-latency Go framework and runtime for real-time voice and multimodal conversational AI agents. Inspired by [Pipecat](https://github.com/pipecat-ai/pipecat), PipeGo implements the complete modern real-time agent architecture on a **Go (`CGO_ENABLED=0`) + targeted Rust** stack with an idiomatic Go root layout.
+> Pipego is an open-source, high-concurrency, low-latency Go framework and runtime for real-time voice and multimodal conversational AI agents. Inspired by [Pipecat](https://github.com/pipecat-ai/pipecat), Pipego implements the complete modern real-time agent architecture on a **Go (`CGO_ENABLED=0`) + targeted Rust** stack with an idiomatic Go root layout.
 
 ---
 
@@ -67,7 +67,7 @@ Go owns all concurrency, networking, pipeline orchestration, flows, transports, 
 
 ## 4. Repository Layout & Dependency Direction
 
-PipeGo organizes 14 Go modules in `go.work` — one lightweight root module (`github.com/greatacademy/pipego`) plus 13 isolated submodules (`[Submodule]`):
+Pipego organizes 14 Go modules in `go.work` — one lightweight root module (`github.com/greatacademy/pipego`) plus 13 isolated submodules (`[Submodule]`):
 
 ```text
 pipego/

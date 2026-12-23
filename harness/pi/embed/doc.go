@@ -1,5 +1,5 @@
 // Package embed embeds the Go Pi coding runtime (github.com/Pi-in-Go/PiG/coding)
-// in-process as an optional, zero-CGO PipeGo harness.Backend submodule.
+// in-process as an optional, zero-CGO Pipego harness.Backend submodule.
 //
 // Because an embedded harness runs inside the host application's own binary
 // (such as a monolithic desktop app or server), this package owns isolated

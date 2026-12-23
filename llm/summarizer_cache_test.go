@@ -96,9 +96,9 @@ func TestTTSCacheMemoryAndDiskWithBaseTTSService(t *testing.T) {
 	defer func() { _ = h.Close() }()
 
 	// First utterance -> cache miss, provider called once.
-	_ = h.Push(ctx, frames.NewTTSSpeakFrame("Welcome to PipeGo!"))
+	_ = h.Push(ctx, frames.NewTTSSpeakFrame("Welcome to Pipego!"))
 	// Second utterance with different whitespace -> cache hit, provider NOT called again.
-	_ = h.Push(ctx, frames.NewTTSSpeakFrame("  Welcome   to PipeGo! "))
+	_ = h.Push(ctx, frames.NewTTSSpeakFrame("  Welcome   to Pipego! "))
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {

@@ -15,7 +15,7 @@ import (
 
 func TestResolveHomePrecedenceAndTildeExpansion(t *testing.T) {
 	// 1. Default ~/.pipego when PIPEGO_HOME and XDG_CONFIG_HOME are unset.
-	t.Setenv(EnvPipeGoHome, "")
+	t.Setenv(EnvPipegoHome, "")
 	t.Setenv("XDG_CONFIG_HOME", "")
 
 	userHome, err := os.UserHomeDir()
@@ -48,7 +48,7 @@ func TestResolveHomePrecedenceAndTildeExpansion(t *testing.T) {
 
 	// 3. PIPEGO_HOME overrides XDG_CONFIG_HOME.
 	envDir := filepath.Join(t.TempDir(), "env-pipego-home")
-	t.Setenv(EnvPipeGoHome, envDir)
+	t.Setenv(EnvPipegoHome, envDir)
 	envHome, err := ResolveHome("")
 	if err != nil {
 		t.Fatalf("ResolveHome env: %v", err)
@@ -86,7 +86,7 @@ func TestResolveHomePrecedenceAndTildeExpansion(t *testing.T) {
 
 func TestReadOnlyCommandsDoNotCreateHomeDir(t *testing.T) {
 	nonExistent := filepath.Join(t.TempDir(), "should-not-be-created")
-	t.Setenv(EnvPipeGoHome, nonExistent)
+	t.Setenv(EnvPipegoHome, nonExistent)
 
 	commands := [][]string{
 		{"version"},
@@ -141,7 +141,7 @@ smartturn_enabled: true
 		t.Fatalf("write project config: %v", err)
 	}
 
-	t.Setenv(EnvPipeGoHome, homeRoot)
+	t.Setenv(EnvPipegoHome, homeRoot)
 	t.Setenv("PIPEGO_TTS", "elevenlabs")
 
 	home, err := ResolveHome("")

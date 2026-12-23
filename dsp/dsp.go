@@ -20,7 +20,7 @@ var dspWASM []byte
 //go:embed silero_vad.onnx
 var defaultSileroModel []byte
 
-// Runtime owns a compiled wazero WASM module for PipeGo's Rust DSP kernel.
+// Runtime owns a compiled wazero WASM module for Pipego's Rust DSP kernel.
 type Runtime struct {
 	rt       wazero.Runtime
 	compiled wazero.CompiledModule

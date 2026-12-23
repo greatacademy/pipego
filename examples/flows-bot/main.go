@@ -1,5 +1,5 @@
 // Example flows-bot demonstrates a multi-stage onboarding conversation using
-// PipeGo's flows state machine with tool-driven node transitions.
+// Pipego's flows state machine with tool-driven node transitions.
 package main
 
 import (

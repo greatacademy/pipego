@@ -1,4 +1,4 @@
-// Command pipego is the CLI and development runner for PipeGo voice agents.
+// Command pipego is the CLI and development runner for Pipego voice agents.
 package main
 
 import (
@@ -16,10 +16,10 @@ import (
 func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "pipego",
-		Short: "PipeGo — high-concurrency Go + Rust voice & multimodal AI agent framework",
+		Short: "Pipego — high-concurrency Go + Rust voice & multimodal AI agent framework",
 	}
 
-	root.PersistentFlags().String("home", "", "Override PipeGo home directory (precedence: --home > PIPEGO_HOME > $XDG_CONFIG_HOME/pipego > ~/.pipego)")
+	root.PersistentFlags().String("home", "", "Override Pipego home directory (precedence: --home > PIPEGO_HOME > $XDG_CONFIG_HOME/pipego > ~/.pipego)")
 	root.PersistentFlags().Bool("no-global-config", false, "Ignore global config file in $PIPEGO_HOME (also PIPEGO_NO_GLOBAL_CONFIG=1)")
 
 	root.AddCommand(newInitCmd())
@@ -34,7 +34,7 @@ func newRootCmd() *cobra.Command {
 	return root
 }
 
-func resolveCmdHome(cmd *cobra.Command) (PipeGoHome, bool, error) {
+func resolveCmdHome(cmd *cobra.Command) (PipegoHome, bool, error) {
 	var homeFlag string
 	var noGlobal bool
 	if cmd != nil {

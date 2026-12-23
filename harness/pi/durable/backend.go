@@ -405,7 +405,7 @@ func (b *Backend) ListConversations(ctx context.Context) ([]harness.SessionSumma
 }
 
 // ListPendingApprovals inspects the durable store for all sleeping tool tasks
-// waiting on a PipeGo approval signal (including tasks parked prior to a restart).
+// waiting on a Pipego approval signal (including tasks parked prior to a restart).
 func (b *Backend) ListPendingApprovals(ctx context.Context) ([]PendingApproval, error) {
 	h, err := b.ensureOpen(ctx)
 	if err != nil {
