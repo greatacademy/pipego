@@ -6,7 +6,7 @@ COPY smartturn/rust/Cargo.toml smartturn/rust/Cargo.lock ./
 COPY smartturn/rust/src ./src
 RUN cargo build --release --locked
 
-FROM golang:1.27.2-bookworm AS go-builder
+FROM golang:1.27.5-bookworm AS go-builder
 WORKDIR /src
 COPY . .
 # Build with -tags smartturn_external so the container binary does not embed

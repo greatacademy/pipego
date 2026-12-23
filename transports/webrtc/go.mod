@@ -1,6 +1,6 @@
 module github.com/greatacademy/pipego/transports/webrtc
 
-go 1.27.2
+go 1.27.5
 
 require (
 	github.com/greatacademy/pipego v0.1.1

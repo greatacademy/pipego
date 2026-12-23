@@ -1,6 +1,6 @@
 module github.com/greatacademy/pipego/smartturn
 
-go 1.27.2
+go 1.27.5
 
 require (
 	github.com/ebitengine/purego v0.11.3

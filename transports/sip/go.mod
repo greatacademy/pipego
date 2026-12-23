@@ -1,6 +1,6 @@
 module github.com/greatacademy/pipego/transports/sip
 
-go 1.27.2
+go 1.27.5
 
 require (
 	github.com/emiago/sipgo v1.7.5

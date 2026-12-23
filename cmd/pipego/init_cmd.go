@@ -309,7 +309,7 @@ func scaffoldProjectWithOptions(opts initOptions) error {
 	files := map[string]string{
 		"go.mod": fmt.Sprintf(`module %s
 
-go 1.27.2
+go 1.27.5
 
 require github.com/greatacademy/pipego %s
 `, opts.Name, defaultPipeGoVersion),
@@ -318,7 +318,7 @@ require github.com/greatacademy/pipego %s
 		"AGENTS.md":    renderProjectAgentsMD(opts),
 		"main.go":      renderMainGo(opts),
 		"Dockerfile": `# syntax=docker/dockerfile:1
-FROM golang:1.27.2-bookworm AS builder
+FROM golang:1.27.5-bookworm AS builder
 WORKDIR /src
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -tags smartturn_external -trimpath -ldflags="-s -w" -o /out/bot .

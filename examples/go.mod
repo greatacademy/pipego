@@ -1,6 +1,6 @@
 module github.com/greatacademy/pipego/examples
 
-go 1.27.2
+go 1.27.5
 
 require (
 	github.com/coder/websocket v1.8.17

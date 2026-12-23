@@ -1,6 +1,6 @@
 module github.com/greatacademy/pipego
 
-go 1.27.2
+go 1.27.5
 
 require (
 	connectrpc.com/connect/v2 v2.2.0

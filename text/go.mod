@@ -1,6 +1,6 @@
 module github.com/greatacademy/pipego/text
 
-go 1.27.2
+go 1.27.5
 
 require github.com/tetratelabs/wazero v1.12.0
 
