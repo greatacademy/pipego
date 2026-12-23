@@ -57,6 +57,8 @@ replace (
 	github.com/greatacademy/pipego/bus/valkey => ../bus/valkey
 	github.com/greatacademy/pipego/client => ../client
 	github.com/greatacademy/pipego/dsp => ../dsp
+	github.com/greatacademy/pipego/harness/pi/durable => ../harness/pi/durable
+	github.com/greatacademy/pipego/harness/pi/embed => ../harness/pi/embed
 	github.com/greatacademy/pipego/smartturn => ../smartturn
 	github.com/greatacademy/pipego/text => ../text
 	github.com/greatacademy/pipego/transports/livekit => ../transports/livekit
