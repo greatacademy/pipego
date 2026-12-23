@@ -23,7 +23,7 @@ function kindOf(root) {
 function projectNameOf(root) {
   if (root === '.') return 'pipego-core';
   if (root.startsWith('bus/')) return `bus-${basename(root)}`;
-  if (root.startsWith('harness/')) return `harness-${basename(root)}`;
+  if (root.startsWith('harness/')) return root.replaceAll('/', '-');
   return basename(root);
 }
 

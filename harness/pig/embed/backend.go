@@ -1,4 +1,4 @@
-package coding
+package embed
 
 import (
 	"context"
@@ -18,12 +18,12 @@ import (
 	"github.com/greatacademy/pipego/harness"
 )
 
-// Config configures the in-process PiG coding-agent harness Backend.
+// Config configures the in-process embedded PiG Backend.
 type Config struct {
-	// Home configures isolated application directories (AgentDir, SessionDir,
-	// CacheDir) used whenever SessionOptions.Home.RootDir is empty.
-	// By default (InheritPiGHome == false), monolithic apps never touch `~/.pig`.
-	Home harness.AppHomeConfig
+	// Home configures the isolated monolithic application home directory
+	// (AgentDir, SessionDir, CacheDir). By default (InheritPiGHome == false),
+	// embedded apps never touch `~/.pig`.
+	Home AppHomeConfig
 
 	// Model optionally provides a pre-built *ai.Model (useful for custom
 	// providers or local OpenAI-compatible endpoints). When nil, Open resolves
@@ -67,7 +67,7 @@ type Backend struct {
 	cfg Config
 }
 
-// NewBackend creates a new in-process PiG coding Backend.
+// NewBackend creates a new in-process embedded PiG Backend.
 func NewBackend(cfg Config) *Backend {
 	if cfg.EventBuffer <= 0 {
 		cfg.EventBuffer = 256
@@ -78,13 +78,9 @@ func NewBackend(cfg Config) *Backend {
 // Open resolves the isolated AppHome, creates PiG Services + Runtime + Session,
 // binds the interactive UIContext bridge, and subscribes to PiG's event stream.
 func (b *Backend) Open(ctx context.Context, opts harness.SessionOptions) (harness.Session, error) {
-	home := opts.Home
-	if home.RootDir == "" {
-		resolved, err := harness.ResolveAppHome(b.cfg.Home)
-		if err != nil {
-			return nil, fmt.Errorf("resolve app home: %w", err)
-		}
-		home = resolved
+	home, err := ResolveAppHome(b.cfg.Home)
+	if err != nil {
+		return nil, fmt.Errorf("resolve app home: %w", err)
 	}
 	if !opts.NoSession || !b.cfg.InMemorySettings {
 		if err := home.EnsureDirs(); err != nil {
@@ -94,7 +90,6 @@ func (b *Backend) Open(ctx context.Context, opts harness.SessionOptions) (harnes
 
 	workDir := opts.WorkDir
 	if workDir == "" {
-		var err error
 		workDir, err = os.Getwd()
 		if err != nil {
 			return nil, fmt.Errorf("resolve working directory: %w", err)
@@ -112,7 +107,6 @@ func (b *Backend) Open(ctx context.Context, opts harness.SessionOptions) (harnes
 
 	var memMgr *pigcoding.SessionManager
 	if opts.NoSession {
-		var err error
 		memMgr, err = pigcoding.NewInMemorySessionManager(workDir)
 		if err != nil {
 			return nil, fmt.Errorf("create in-memory session manager: %w", err)
@@ -141,7 +135,7 @@ func (b *Backend) Open(ctx context.Context, opts harness.SessionOptions) (harnes
 		if spec == "" {
 			_ = rt.Close()
 			svcs.Close()
-			return nil, errors.New("harness/coding: Model or Provider/Model spec is required")
+			return nil, errors.New("harness/pig/embed: Model or Provider/Model spec is required")
 		}
 		model, err = pigcoding.BuildModel(spec, svcs)
 		if err != nil {
@@ -202,7 +196,7 @@ func (b *Backend) Open(ctx context.Context, opts harness.SessionOptions) (harnes
 
 // Session implements harness.Session over an in-process PiG coding.Session.
 type Session struct {
-	home        harness.AppHome
+	home        AppHome
 	svcs        *pigcoding.AgentSessionServices
 	rt          *pigcoding.Runtime
 	sess        *pigcoding.Session
@@ -217,8 +211,14 @@ type Session struct {
 	promptWg sync.WaitGroup
 }
 
-// Home returns the resolved isolated AppHome backing this session.
-func (s *Session) Home() harness.AppHome { return s.home }
+// Home returns the resolved isolated AppHome backing this embedded session.
+func (s *Session) Home() AppHome { return s.home }
+
+// ListSessions lists persisted JSONL sessions under this session's AppHome.SessionDir.
+// Pass this method directly to `harness.WithSessionLister(s.ListSessions)`.
+func (s *Session) ListSessions(_ context.Context) ([]harness.SessionSummary, error) {
+	return ListSessions(s.home.SessionDir)
+}
 
 // PiGSession exposes the underlying in-process *pigcoding.Session for advanced
 // host integration (e.g. direct tree inspection or HTML export).
@@ -235,7 +235,7 @@ func (s *Session) Events() <-chan harness.Event { return s.events }
 func (s *Session) Prompt(ctx context.Context, text string, opts *harness.PromptOptions) error {
 	select {
 	case <-s.closed:
-		return errors.New("coding session closed")
+		return errors.New("embedded pig session closed")
 	default:
 	}
 
@@ -253,12 +253,9 @@ func (s *Session) Prompt(ctx context.Context, text string, opts *harness.PromptO
 	}
 
 	if s.sess.IsStreaming() && (pigOpts == nil || pigOpts.StreamingBehavior == "") {
-		return errors.New("coding session is already streaming; specify StreamingSteer or StreamingFollowUp")
+		return errors.New("embedded pig session is already streaming; specify StreamingSteer or StreamingFollowUp")
 	}
 
-	// PiG's Session.Prompt blocks until AgentSettledEvent when starting a run,
-	// whereas Steer/FollowUp return once queued. Run Prompt in a tracked
-	// goroutine so harness.Session.Prompt stays uniformly non-blocking.
 	promptCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	go func() {
 		select {
@@ -273,7 +270,7 @@ func (s *Session) Prompt(ctx context.Context, text string, opts *harness.PromptO
 	case <-s.closed:
 		s.promptMu.Unlock()
 		cancel()
-		return errors.New("coding session closed")
+		return errors.New("embedded pig session closed")
 	default:
 		s.promptWg.Add(1)
 	}
@@ -564,9 +561,6 @@ func modelSpec(provider, model, fallback string) string {
 	}
 }
 
-// uiBridge implements PiG's extension.UIContext by embedding NoopUIContext and
-// translating interactive dialogs and status/toast notifications into
-// harness.EventUIRequest events answered via Session.RespondUI.
 type uiBridge struct {
 	extension.UIContext
 	emit func(harness.Event)

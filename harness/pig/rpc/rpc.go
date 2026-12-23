@@ -1,4 +1,4 @@
-package harness
+package rpc
 
 import (
 	"bufio"
@@ -15,18 +15,20 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/greatacademy/pipego/harness"
 )
 
 const maxRPCLineBytes = 16 * 1024 * 1024 // matches PiG's 16 MiB command/event framing limit
 
-// RPCConfig configures a PiG / Pi 1.9.0 JSONL RPC Backend.
+// Config configures a PiG / Pi 1.9.0 JSONL RPC Backend.
 //
 // Two transports are supported with zero external Go dependencies:
 //   - Unix Socket Daemon (`SocketPath != ""`): connects to an already-running
 //     `pig --mode rpc --listen <path>` server (zero cold start per voice call).
 //   - Subprocess stdio (`SocketPath == ""`): launches `Command` (default "pig")
-//     with `--mode rpc`, passing isolated AppHome environment variables.
-type RPCConfig struct {
+//     with `--mode rpc`.
+type Config struct {
 	// SocketPath dials an existing `pig --mode rpc --listen <path>` Unix socket
 	// when non-empty. Takes precedence over Command.
 	SocketPath string
@@ -35,11 +37,16 @@ type RPCConfig struct {
 	// also works with upstream "pi").
 	Command string
 
+	// SessionDir optionally passes `--session-dir <path>` in subprocess mode
+	// when SessionOptions.NoSession is false.
+	SessionDir string
+
 	// ExtraArgs appends additional CLI flags before `--mode rpc` (e.g.
 	// "--piglet", "my-agent.yaml", "--approve").
 	ExtraArgs []string
 
-	// Env appends additional KEY=VALUE environment entries for subprocess mode.
+	// Env appends additional KEY=VALUE environment entries for subprocess mode
+	// (e.g. "PIG_HOME=/custom/dir").
 	Env []string
 
 	// EventBuffer sizes the normalized Events() channel (default 256).
@@ -50,13 +57,13 @@ type RPCConfig struct {
 	CommandTimeout time.Duration
 }
 
-// RPCBackend implements Backend using PiG / Pi's headless JSONL RPC protocol.
-type RPCBackend struct {
-	cfg RPCConfig
+// Backend implements harness.Backend using PiG / Pi's headless JSONL RPC protocol.
+type Backend struct {
+	cfg Config
 }
 
-// NewRPCBackend returns a new PiG/Pi JSONL RPC Backend.
-func NewRPCBackend(cfg RPCConfig) *RPCBackend {
+// NewBackend returns a new PiG/Pi JSONL RPC Backend.
+func NewBackend(cfg Config) *Backend {
 	if cfg.Command == "" {
 		cfg.Command = "pig"
 	}
@@ -66,40 +73,33 @@ func NewRPCBackend(cfg RPCConfig) *RPCBackend {
 	if cfg.CommandTimeout <= 0 {
 		cfg.CommandTimeout = 30 * time.Second
 	}
-	return &RPCBackend{cfg: cfg}
+	return &Backend{cfg: cfg}
 }
 
 // Open starts a PiG/Pi RPC subprocess or dials a `--listen` Unix socket and
-// returns a live Session.
-func (b *RPCBackend) Open(ctx context.Context, opts SessionOptions) (Session, error) {
+// returns a live harness.Session.
+func (b *Backend) Open(ctx context.Context, opts harness.SessionOptions) (harness.Session, error) {
 	if b.cfg.SocketPath != "" {
-		return openRPCSocket(ctx, b.cfg, opts)
+		return openSocket(ctx, b.cfg, opts)
 	}
-	return openRPCSubprocess(ctx, b.cfg, opts)
+	return openSubprocess(ctx, b.cfg, opts)
 }
 
-func openRPCSocket(ctx context.Context, cfg RPCConfig, opts SessionOptions) (*RPCSession, error) {
+func openSocket(ctx context.Context, cfg Config, opts harness.SessionOptions) (*Session, error) {
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "unix", cfg.SocketPath)
 	if err != nil {
 		return nil, fmt.Errorf("dial pig rpc socket %q: %w", cfg.SocketPath, err)
 	}
-	sess := newRPCSession(conn, conn, conn.Close, nil, cfg)
-	if err := configureOpenedRPCSession(ctx, sess, opts); err != nil {
+	sess := newSession(conn, conn, conn.Close, nil, cfg)
+	if err := configureOpenedSession(ctx, sess, opts); err != nil {
 		_ = sess.Close()
 		return nil, err
 	}
 	return sess, nil
 }
 
-func openRPCSubprocess(ctx context.Context, cfg RPCConfig, opts SessionOptions) (*RPCSession, error) {
-	home := opts.Home
-	if home.RootDir != "" {
-		if err := home.EnsureDirs(); err != nil {
-			return nil, err
-		}
-	}
-
+func openSubprocess(ctx context.Context, cfg Config, opts harness.SessionOptions) (*Session, error) {
 	args := append([]string(nil), cfg.ExtraArgs...)
 	args = append(args, "--mode", "rpc")
 	if opts.Provider != "" {
@@ -114,8 +114,8 @@ func openRPCSubprocess(ctx context.Context, cfg RPCConfig, opts SessionOptions) 
 	if opts.NoSession {
 		args = append(args, "--no-session")
 	} else {
-		if home.SessionDir != "" {
-			args = append(args, "--session-dir", home.SessionDir)
+		if cfg.SessionDir != "" {
+			args = append(args, "--session-dir", cfg.SessionDir)
 		}
 		if opts.ResumePath != "" {
 			args = append(args, "--session", opts.ResumePath)
@@ -126,7 +126,9 @@ func openRPCSubprocess(ctx context.Context, cfg RPCConfig, opts SessionOptions) 
 	if opts.WorkDir != "" {
 		cmd.Dir = opts.WorkDir
 	}
-	cmd.Env = mergeEnv(os.Environ(), append(home.Env(), cfg.Env...)...)
+	if len(cfg.Env) > 0 {
+		cmd.Env = mergeEnv(os.Environ(), cfg.Env...)
+	}
 	cmd.Stderr = os.Stderr
 
 	stdin, err := cmd.StdinPipe()
@@ -163,15 +165,15 @@ func openRPCSubprocess(ctx context.Context, cfg RPCConfig, opts SessionOptions) 
 		return nil
 	}
 
-	sess := newRPCSession(stdout, stdin, closeFn, waitDone, cfg)
-	if err := configureOpenedRPCSession(ctx, sess, opts); err != nil {
+	sess := newSession(stdout, stdin, closeFn, waitDone, cfg)
+	if err := configureOpenedSession(ctx, sess, opts); err != nil {
 		_ = sess.Close()
 		return nil, err
 	}
 	return sess, nil
 }
 
-func configureOpenedRPCSession(ctx context.Context, sess *RPCSession, opts SessionOptions) error {
+func configureOpenedSession(ctx context.Context, sess *Session, opts harness.SessionOptions) error {
 	if opts.Provider != "" && opts.Model != "" && sess.socketMode {
 		if err := sess.SetModel(ctx, opts.Provider, opts.Model); err != nil {
 			return err
@@ -185,9 +187,9 @@ func configureOpenedRPCSession(ctx context.Context, sess *RPCSession, opts Sessi
 	return nil
 }
 
-// RPCSession implements Session over any Pi/PiG JSONL RPC stream (stdio pipes,
-// Unix domain sockets, or in-memory test pipes).
-type RPCSession struct {
+// Session implements harness.Session over any Pi/PiG JSONL RPC stream (stdio
+// pipes, Unix domain sockets, or in-memory test pipes).
+type Session struct {
 	reader     io.Reader
 	writer     io.Writer
 	closeFn    func() error
@@ -199,15 +201,15 @@ type RPCSession struct {
 	nextID  atomic.Uint64
 
 	pendingMu sync.Mutex
-	pending   map[string]chan rpcResponse
+	pending   map[string]chan wireResponse
 
-	events    chan Event
+	events    chan harness.Event
 	closeOnce sync.Once
 	closed    chan struct{}
 	readDone  chan struct{}
 }
 
-type rpcResponse struct {
+type wireResponse struct {
 	ID      string          `json:"id,omitempty"`
 	Type    string          `json:"type"`
 	Command string          `json:"command,omitempty"`
@@ -216,28 +218,28 @@ type rpcResponse struct {
 	Data    json.RawMessage `json:"data,omitempty"`
 }
 
-// NewRPCSessionFromIO wraps an arbitrary reader/writer pair speaking Pi/PiG
+// NewSessionFromIO wraps an arbitrary reader/writer pair speaking Pi/PiG
 // JSONL RPC. Useful for custom transports and deterministic unit tests.
-func NewRPCSessionFromIO(r io.Reader, w io.Writer, closeFn func() error, cfg RPCConfig) *RPCSession {
+func NewSessionFromIO(r io.Reader, w io.Writer, closeFn func() error, cfg Config) *Session {
 	if cfg.EventBuffer <= 0 {
 		cfg.EventBuffer = 256
 	}
 	if cfg.CommandTimeout <= 0 {
 		cfg.CommandTimeout = 30 * time.Second
 	}
-	return newRPCSession(r, w, closeFn, nil, cfg)
+	return newSession(r, w, closeFn, nil, cfg)
 }
 
-func newRPCSession(r io.Reader, w io.Writer, closeFn func() error, waitDone <-chan struct{}, cfg RPCConfig) *RPCSession {
-	s := &RPCSession{
+func newSession(r io.Reader, w io.Writer, closeFn func() error, waitDone <-chan struct{}, cfg Config) *Session {
+	s := &Session{
 		reader:     r,
 		writer:     w,
 		closeFn:    closeFn,
 		waitDone:   waitDone,
 		socketMode: cfg.SocketPath != "",
 		cmdTimeout: cfg.CommandTimeout,
-		pending:    make(map[string]chan rpcResponse),
-		events:     make(chan Event, cfg.EventBuffer),
+		pending:    make(map[string]chan wireResponse),
+		events:     make(chan harness.Event, cfg.EventBuffer),
 		closed:     make(chan struct{}),
 		readDone:   make(chan struct{}),
 	}
@@ -247,10 +249,10 @@ func newRPCSession(r io.Reader, w io.Writer, closeFn func() error, waitDone <-ch
 
 // Events returns the normalized stream of harness events. Closed when the RPC
 // stream terminates.
-func (s *RPCSession) Events() <-chan Event { return s.events }
+func (s *Session) Events() <-chan harness.Event { return s.events }
 
 // Close terminates the underlying RPC stream/process cleanly.
-func (s *RPCSession) Close() error {
+func (s *Session) Close() error {
 	var err error
 	s.closeOnce.Do(func() {
 		close(s.closed)
@@ -262,16 +264,16 @@ func (s *RPCSession) Close() error {
 	return err
 }
 
-func (s *RPCSession) call(ctx context.Context, payload map[string]any) (rpcResponse, error) {
+func (s *Session) call(ctx context.Context, payload map[string]any) (wireResponse, error) {
 	id := fmt.Sprintf("req-%d", s.nextID.Add(1))
 	payload["id"] = id
 
-	ch := make(chan rpcResponse, 1)
+	ch := make(chan wireResponse, 1)
 	s.pendingMu.Lock()
 	select {
 	case <-s.closed:
 		s.pendingMu.Unlock()
-		return rpcResponse{}, errors.New("rpc session closed")
+		return wireResponse{}, errors.New("rpc session closed")
 	default:
 		s.pending[id] = ch
 	}
@@ -285,7 +287,7 @@ func (s *RPCSession) call(ctx context.Context, payload map[string]any) (rpcRespo
 
 	raw, err := json.Marshal(payload)
 	if err != nil {
-		return rpcResponse{}, fmt.Errorf("marshal rpc command: %w", err)
+		return wireResponse{}, fmt.Errorf("marshal rpc command: %w", err)
 	}
 	raw = append(raw, '\n')
 
@@ -293,7 +295,7 @@ func (s *RPCSession) call(ctx context.Context, payload map[string]any) (rpcRespo
 	_, werr := s.writer.Write(raw)
 	s.writeMu.Unlock()
 	if werr != nil {
-		return rpcResponse{}, fmt.Errorf("write rpc command: %w", werr)
+		return wireResponse{}, fmt.Errorf("write rpc command: %w", werr)
 	}
 
 	waitCtx := ctx
@@ -306,20 +308,20 @@ func (s *RPCSession) call(ctx context.Context, payload map[string]any) (rpcRespo
 	select {
 	case resp, ok := <-ch:
 		if !ok {
-			return rpcResponse{}, errors.New("rpc stream closed before response")
+			return wireResponse{}, errors.New("rpc stream closed before response")
 		}
 		if !resp.Success {
 			return resp, fmt.Errorf("pig rpc %s failed: %s", resp.Command, resp.Error)
 		}
 		return resp, nil
 	case <-waitCtx.Done():
-		return rpcResponse{}, waitCtx.Err()
+		return wireResponse{}, waitCtx.Err()
 	case <-s.readDone:
-		return rpcResponse{}, errors.New("rpc stream closed before response")
+		return wireResponse{}, errors.New("rpc stream closed before response")
 	}
 }
 
-func encodeRPCImages(images []ImageInput) []map[string]any {
+func encodeImages(images []harness.ImageInput) []map[string]any {
 	if len(images) == 0 {
 		return nil
 	}
@@ -340,14 +342,14 @@ func encodeRPCImages(images []ImageInput) []map[string]any {
 
 // Prompt sends a user prompt to the harness. If the harness is already running,
 // set opts.StreamingBehavior to StreamingSteer or StreamingFollowUp.
-func (s *RPCSession) Prompt(ctx context.Context, text string, opts *PromptOptions) error {
+func (s *Session) Prompt(ctx context.Context, text string, opts *harness.PromptOptions) error {
 	cmd := map[string]any{
 		"type":    "prompt",
 		"message": text,
 	}
 	if opts != nil {
 		if len(opts.Images) > 0 {
-			cmd["images"] = encodeRPCImages(opts.Images)
+			cmd["images"] = encodeImages(opts.Images)
 		}
 		if opts.StreamingBehavior != "" {
 			cmd["streamingBehavior"] = string(opts.StreamingBehavior)
@@ -361,39 +363,39 @@ func (s *RPCSession) Prompt(ctx context.Context, text string, opts *PromptOption
 }
 
 // Steer injects mid-turn steering guidance into an active run.
-func (s *RPCSession) Steer(ctx context.Context, text string, images []ImageInput) error {
+func (s *Session) Steer(ctx context.Context, text string, images []harness.ImageInput) error {
 	cmd := map[string]any{
 		"type":    "steer",
 		"message": text,
 	}
 	if len(images) > 0 {
-		cmd["images"] = encodeRPCImages(images)
+		cmd["images"] = encodeImages(images)
 	}
 	_, err := s.call(ctx, cmd)
 	return err
 }
 
 // FollowUp queues a message to run after the active turn settles.
-func (s *RPCSession) FollowUp(ctx context.Context, text string, images []ImageInput) error {
+func (s *Session) FollowUp(ctx context.Context, text string, images []harness.ImageInput) error {
 	cmd := map[string]any{
 		"type":    "follow_up",
 		"message": text,
 	}
 	if len(images) > 0 {
-		cmd["images"] = encodeRPCImages(images)
+		cmd["images"] = encodeImages(images)
 	}
 	_, err := s.call(ctx, cmd)
 	return err
 }
 
 // Abort cancels the currently executing turn and waits for acknowledgement.
-func (s *RPCSession) Abort(ctx context.Context) error {
+func (s *Session) Abort(ctx context.Context) error {
 	_, err := s.call(ctx, map[string]any{"type": "abort"})
 	return err
 }
 
 // RespondUI sends an `extension_ui_response` answering a pending UIRequest.
-func (s *RPCSession) RespondUI(_ context.Context, resp UIResponse) error {
+func (s *Session) RespondUI(_ context.Context, resp harness.UIResponse) error {
 	cmd := map[string]any{
 		"type": "extension_ui_response",
 		"id":   resp.ID,
@@ -417,10 +419,10 @@ func (s *RPCSession) RespondUI(_ context.Context, resp UIResponse) error {
 }
 
 // State queries the live session state via `get_state`.
-func (s *RPCSession) State(ctx context.Context) (SessionState, error) {
+func (s *Session) State(ctx context.Context) (harness.SessionState, error) {
 	resp, err := s.call(ctx, map[string]any{"type": "get_state"})
 	if err != nil {
-		return SessionState{}, err
+		return harness.SessionState{}, err
 	}
 	var wire struct {
 		SessionID           string `json:"sessionId"`
@@ -440,9 +442,9 @@ func (s *RPCSession) State(ctx context.Context) (SessionState, error) {
 		} `json:"model"`
 	}
 	if err := json.Unmarshal(resp.Data, &wire); err != nil {
-		return SessionState{}, fmt.Errorf("decode get_state: %w", err)
+		return harness.SessionState{}, fmt.Errorf("decode get_state: %w", err)
 	}
-	st := SessionState{
+	st := harness.SessionState{
 		SessionID:           wire.SessionID,
 		SessionFile:         wire.SessionFile,
 		SessionName:         wire.SessionName,
@@ -463,10 +465,10 @@ func (s *RPCSession) State(ctx context.Context) (SessionState, error) {
 }
 
 // Stats queries token/cost/context usage via `get_session_stats`.
-func (s *RPCSession) Stats(ctx context.Context) (SessionStats, error) {
+func (s *Session) Stats(ctx context.Context) (harness.SessionStats, error) {
 	resp, err := s.call(ctx, map[string]any{"type": "get_session_stats"})
 	if err != nil {
-		return SessionStats{}, err
+		return harness.SessionStats{}, err
 	}
 	var wire struct {
 		SessionID         string  `json:"sessionId"`
@@ -489,9 +491,9 @@ func (s *RPCSession) Stats(ctx context.Context) (SessionStats, error) {
 		} `json:"contextUsage"`
 	}
 	if err := json.Unmarshal(resp.Data, &wire); err != nil {
-		return SessionStats{}, fmt.Errorf("decode get_session_stats: %w", err)
+		return harness.SessionStats{}, fmt.Errorf("decode get_session_stats: %w", err)
 	}
-	st := SessionStats{
+	st := harness.SessionStats{
 		SessionID:         wire.SessionID,
 		UserMessages:      wire.UserMessages,
 		AssistantMessages: wire.AssistantMessages,
@@ -513,7 +515,7 @@ func (s *RPCSession) Stats(ctx context.Context) (SessionStats, error) {
 }
 
 // Compact compacts the session context and returns the generated summary.
-func (s *RPCSession) Compact(ctx context.Context, instructions string) (string, error) {
+func (s *Session) Compact(ctx context.Context, instructions string) (string, error) {
 	cmd := map[string]any{"type": "compact"}
 	if instructions != "" {
 		cmd["customInstructions"] = instructions
@@ -530,7 +532,7 @@ func (s *RPCSession) Compact(ctx context.Context, instructions string) (string, 
 }
 
 // SetModel switches the active LLM provider/model.
-func (s *RPCSession) SetModel(ctx context.Context, provider, modelID string) error {
+func (s *Session) SetModel(ctx context.Context, provider, modelID string) error {
 	_, err := s.call(ctx, map[string]any{
 		"type":     "set_model",
 		"provider": provider,
@@ -540,7 +542,7 @@ func (s *RPCSession) SetModel(ctx context.Context, provider, modelID string) err
 }
 
 // SetThinkingLevel updates the session's reasoning depth.
-func (s *RPCSession) SetThinkingLevel(ctx context.Context, level string) error {
+func (s *Session) SetThinkingLevel(ctx context.Context, level string) error {
 	_, err := s.call(ctx, map[string]any{
 		"type":  "set_thinking_level",
 		"level": level,
@@ -549,7 +551,7 @@ func (s *RPCSession) SetThinkingLevel(ctx context.Context, level string) error {
 }
 
 // Fork branches the session before entryID and returns the forked prompt text.
-func (s *RPCSession) Fork(ctx context.Context, entryID string) (string, error) {
+func (s *Session) Fork(ctx context.Context, entryID string) (string, error) {
 	resp, err := s.call(ctx, map[string]any{
 		"type":    "fork",
 		"entryId": entryID,
@@ -565,7 +567,7 @@ func (s *RPCSession) Fork(ctx context.Context, entryID string) (string, error) {
 }
 
 // SwitchSession switches the active session to the JSONL file at sessionPath.
-func (s *RPCSession) SwitchSession(ctx context.Context, sessionPath string) error {
+func (s *Session) SwitchSession(ctx context.Context, sessionPath string) error {
 	_, err := s.call(ctx, map[string]any{
 		"type":        "switch_session",
 		"sessionPath": sessionPath,
@@ -573,7 +575,7 @@ func (s *RPCSession) SwitchSession(ctx context.Context, sessionPath string) erro
 	return err
 }
 
-func (s *RPCSession) readLoop() {
+func (s *Session) readLoop() {
 	defer func() {
 		s.pendingMu.Lock()
 		for id, ch := range s.pending {
@@ -616,7 +618,7 @@ func readLineBounded(br *bufio.Reader, limit int) ([]byte, error) {
 	}
 }
 
-func (s *RPCSession) handleLine(line []byte) {
+func (s *Session) handleLine(line []byte) {
 	var header struct {
 		Type string `json:"type"`
 		ID   string `json:"id"`
@@ -625,7 +627,7 @@ func (s *RPCSession) handleLine(line []byte) {
 		return
 	}
 	if header.Type == "response" {
-		var resp rpcResponse
+		var resp wireResponse
 		if json.Unmarshal(line, &resp) == nil && resp.ID != "" {
 			s.pendingMu.Lock()
 			ch := s.pending[resp.ID]
@@ -638,7 +640,7 @@ func (s *RPCSession) handleLine(line []byte) {
 		return
 	}
 
-	for _, ev := range decodeRPCEvents(header.Type, line) {
+	for _, ev := range decodeEvents(header.Type, line) {
 		select {
 		case s.events <- ev:
 		case <-s.closed:
@@ -647,28 +649,28 @@ func (s *RPCSession) handleLine(line []byte) {
 	}
 }
 
-func decodeRPCEvents(msgType string, raw []byte) []Event {
+func decodeEvents(msgType string, raw []byte) []harness.Event {
 	rawCopy := append(json.RawMessage(nil), raw...)
 
 	switch msgType {
 	case "agent_start":
-		return []Event{{Type: EventAgentStart, Raw: rawCopy}}
+		return []harness.Event{{Type: harness.EventAgentStart, Raw: rawCopy}}
 	case "agent_end":
 		var m struct {
 			WillRetry bool `json:"willRetry"`
 		}
 		_ = json.Unmarshal(raw, &m)
-		return []Event{{Type: EventAgentEnd, WillRetry: m.WillRetry, Raw: rawCopy}}
+		return []harness.Event{{Type: harness.EventAgentEnd, WillRetry: m.WillRetry, Raw: rawCopy}}
 	case "agent_settled":
 		var m struct {
 			Aborted bool `json:"aborted"`
 		}
 		_ = json.Unmarshal(raw, &m)
-		return []Event{{Type: EventAgentSettled, Aborted: m.Aborted, Raw: rawCopy}}
+		return []harness.Event{{Type: harness.EventAgentSettled, Aborted: m.Aborted, Raw: rawCopy}}
 	case "turn_start":
-		return []Event{{Type: EventTurnStart, Raw: rawCopy}}
+		return []harness.Event{{Type: harness.EventTurnStart, Raw: rawCopy}}
 	case "turn_end":
-		return []Event{{Type: EventTurnEnd, Raw: rawCopy}}
+		return []harness.Event{{Type: harness.EventTurnEnd, Raw: rawCopy}}
 	case "message_update":
 		var m struct {
 			AssistantMessageEvent struct {
@@ -686,23 +688,23 @@ func decodeRPCEvents(msgType string, raw []byte) []Event {
 		ame := m.AssistantMessageEvent
 		switch ame.Type {
 		case "text_start":
-			return []Event{{Type: EventTextStart, Raw: rawCopy}}
+			return []harness.Event{{Type: harness.EventTextStart, Raw: rawCopy}}
 		case "text_delta":
-			return []Event{{Type: EventTextDelta, Text: ame.Delta, Raw: rawCopy}}
+			return []harness.Event{{Type: harness.EventTextDelta, Text: ame.Delta, Raw: rawCopy}}
 		case "text_end":
-			return []Event{{Type: EventTextEnd, Text: ame.Content, Raw: rawCopy}}
+			return []harness.Event{{Type: harness.EventTextEnd, Text: ame.Content, Raw: rawCopy}}
 		case "thinking_start":
-			return []Event{{Type: EventThinkingStart, Raw: rawCopy}}
+			return []harness.Event{{Type: harness.EventThinkingStart, Raw: rawCopy}}
 		case "thinking_delta":
-			return []Event{{Type: EventThinkingDelta, Thinking: ame.Delta, Raw: rawCopy}}
+			return []harness.Event{{Type: harness.EventThinkingDelta, Thinking: ame.Delta, Raw: rawCopy}}
 		case "thinking_end":
-			return []Event{{Type: EventThinkingEnd, Thinking: ame.Content, Raw: rawCopy}}
+			return []harness.Event{{Type: harness.EventThinkingEnd, Thinking: ame.Content, Raw: rawCopy}}
 		case "error":
 			errMsg := "assistant stream error"
 			if ame.Error != nil && ame.Error.ErrorMessage != "" {
 				errMsg = ame.Error.ErrorMessage
 			}
-			return []Event{{Type: EventError, Error: errMsg, Raw: rawCopy}}
+			return []harness.Event{{Type: harness.EventError, Error: errMsg, Raw: rawCopy}}
 		}
 		return nil
 	case "message_end":
@@ -721,7 +723,7 @@ func decodeRPCEvents(msgType string, raw []byte) []Event {
 			if errMsg == "" {
 				errMsg = "assistant turn failed"
 			}
-			return []Event{{Type: EventError, Error: errMsg, Raw: rawCopy}}
+			return []harness.Event{{Type: harness.EventError, Error: errMsg, Raw: rawCopy}}
 		}
 		return nil
 	case "tool_execution_start":
@@ -732,8 +734,8 @@ func decodeRPCEvents(msgType string, raw []byte) []Event {
 			Args       json.RawMessage `json:"args"`
 		}
 		_ = json.Unmarshal(raw, &m)
-		return []Event{{
-			Type:       EventToolStart,
+		return []harness.Event{{
+			Type:       harness.EventToolStart,
 			ToolCallID: m.ToolCallID,
 			ToolName:   m.ToolName,
 			ToolLabel:  m.ToolLabel,
@@ -748,8 +750,8 @@ func decodeRPCEvents(msgType string, raw []byte) []Event {
 			PartialResult json.RawMessage `json:"partialResult"`
 		}
 		_ = json.Unmarshal(raw, &m)
-		return []Event{{
-			Type:       EventToolUpdate,
+		return []harness.Event{{
+			Type:       harness.EventToolUpdate,
 			ToolCallID: m.ToolCallID,
 			ToolName:   m.ToolName,
 			ToolArgs:   m.Args,
@@ -765,8 +767,8 @@ func decodeRPCEvents(msgType string, raw []byte) []Event {
 			DurationMs *int64          `json:"durationMs"`
 		}
 		_ = json.Unmarshal(raw, &m)
-		return []Event{{
-			Type:        EventToolEnd,
+		return []harness.Event{{
+			Type:        harness.EventToolEnd,
 			ToolCallID:  m.ToolCallID,
 			ToolName:    m.ToolName,
 			ToolResult:  extractToolResultText(m.Result),
@@ -780,36 +782,36 @@ func decodeRPCEvents(msgType string, raw []byte) []Event {
 			Delta string `json:"delta"`
 		}
 		_ = json.Unmarshal(raw, &m)
-		return []Event{{Type: EventBashUpdate, BashID: m.ID, BashDelta: m.Delta, Raw: rawCopy}}
+		return []harness.Event{{Type: harness.EventBashUpdate, BashID: m.ID, BashDelta: m.Delta, Raw: rawCopy}}
 	case "queue_update":
 		var m struct {
 			Steering []string `json:"steering"`
 			FollowUp []string `json:"followUp"`
 		}
 		_ = json.Unmarshal(raw, &m)
-		return []Event{{Type: EventQueueUpdate, Steering: m.Steering, FollowUp: m.FollowUp, Raw: rawCopy}}
+		return []harness.Event{{Type: harness.EventQueueUpdate, Steering: m.Steering, FollowUp: m.FollowUp, Raw: rawCopy}}
 	case "compaction_start":
 		var m struct {
 			Reason string `json:"reason"`
 		}
 		_ = json.Unmarshal(raw, &m)
-		return []Event{{Type: EventCompactionStart, Reason: m.Reason, Raw: rawCopy}}
+		return []harness.Event{{Type: harness.EventCompactionStart, Reason: m.Reason, Raw: rawCopy}}
 	case "compaction_end":
 		var m struct {
 			Aborted bool `json:"aborted"`
 		}
 		_ = json.Unmarshal(raw, &m)
-		return []Event{{Type: EventCompactionEnd, Aborted: m.Aborted, Raw: rawCopy}}
+		return []harness.Event{{Type: harness.EventCompactionEnd, Aborted: m.Aborted, Raw: rawCopy}}
 	case "session_info_changed":
 		var m struct {
 			Name string `json:"name"`
 		}
 		_ = json.Unmarshal(raw, &m)
-		return []Event{{Type: EventSessionInfo, SessionName: m.Name, Raw: rawCopy}}
+		return []harness.Event{{Type: harness.EventSessionInfo, SessionName: m.Name, Raw: rawCopy}}
 	case "extension_ui_request":
-		var req UIRequest
+		var req harness.UIRequest
 		_ = json.Unmarshal(raw, &req)
-		return []Event{{Type: EventUIRequest, UIRequest: &req, Raw: rawCopy}}
+		return []harness.Event{{Type: harness.EventUIRequest, UIRequest: &req, Raw: rawCopy}}
 	case "extension_error", "error":
 		var m struct {
 			Error   string `json:"error"`
@@ -823,7 +825,7 @@ func decodeRPCEvents(msgType string, raw []byte) []Event {
 		if msg == "" {
 			msg = string(raw)
 		}
-		return []Event{{Type: EventError, Error: msg, Raw: rawCopy}}
+		return []harness.Event{{Type: harness.EventError, Error: msg, Raw: rawCopy}}
 	default:
 		return nil
 	}

@@ -1,20 +1,19 @@
-// Package harness bridges long-horizon Agent Harnesses (such as PiG / Pi) into
-// PipeGo's real-time voice and multimodal pipelines.
+// Package harness defines PipeGo's generic Agent Harness contract and voice
+// orchestration layer.
 //
-// It provides:
-//   - AppHome: isolated application home directory management (AgentDir,
-//     SessionDir, CacheDir) and JSONL session listing for monolithic desktop
-//     and server apps without colliding with ~/.pig.
-//   - Backend / Session / Event: a zero-dependency contract for driving any
-//     agent harness with Prompt, Steer, FollowUp, Abort, UI dialog approvals,
-//     compaction, and session branching.
-//   - RPCBackend / RPCSession: a pure-stdlib PiG / Pi 1.9.0 JSONL RPC client
-//     supporting both subprocess stdio (`pig --mode rpc`) and shared Unix domain
-//     socket daemons (`pig --mode rpc --listen <path>`).
-//   - Processor (Mode A): an inline pipeline.Processor replacing LLMService
-//     with configurable barge-in policies (abort vs. voice steer).
-//   - Worker & Delegation Tools (Mode B): a fast-voice / slow-harness async
-//     architecture built on PipeGo's worker, bus, and llm.ToolRegistry.
-//   - RTVIBridge: bidirectional RTVI v1.0 `server-message` / `client-message`
-//     translation (`agent.*` schema) for rich Codex/ChatGPT-style Desktop UIs.
+// Concrete harness integrations live in subpackages so the core layer stays
+// provider-neutral and zero-dependency:
+//   - harness/pig/rpc: pure-stdlib PiG / Pi 1.9.0 JSONL RPC backend (stdio
+//     subprocess and `--listen` Unix domain socket).
+//   - harness/pig/embed (optional submodule): in-process PiG (`PiG/coding`) Go
+//     SDK backend with isolated monolithic application AppHome directories.
+//
+// Core capabilities in this package:
+//   - Backend / Session / Event / UIRequest / UIResponse contracts.
+//   - Processor (Mode A): inline pipeline.Processor replacing LLMService with
+//     configurable barge-in policies (steer, abort, follow-up).
+//   - Worker & Delegation Tools (Mode B): fast-voice / slow-harness async
+//     architecture over PipeGo's worker, bus, and llm.Context tool registry.
+//   - RTVIBridge: bidirectional RTVI v1.0 `agent.*` server/client message
+//     bridge for Codex/ChatGPT-style Desktop and Web UIs.
 package harness

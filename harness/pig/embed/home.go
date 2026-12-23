@@ -1,4 +1,4 @@
-package harness
+package embed
 
 import (
 	"bufio"
@@ -11,9 +11,11 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/greatacademy/pipego/harness"
 )
 
-// AppHomeConfig controls how a monolithic or embedded application resolves its
+// AppHomeConfig controls how an embedded monolithic application resolves its
 // own isolated home directory (credentials, settings, skills, extensions, and
 // persisted JSONL sessions) so it does not collide with a user's personal
 // `~/.pig` CLI installation unless explicitly requested.
@@ -47,7 +49,8 @@ type AppHomeConfig struct {
 	InheritPiGHome bool
 }
 
-// AppHome holds the resolved directory paths for an application's harness state.
+// AppHome holds the resolved directory paths for an embedded application's
+// PiG state.
 type AppHome struct {
 	AppName      string
 	RootDir      string
@@ -183,36 +186,9 @@ func (h AppHome) EnsureDirs() error {
 	return nil
 }
 
-// Env returns child-process environment overrides (`PIG_HOME`,
-// `PIG_CODING_AGENT_DIR`) scoped strictly to this AppHome so subprocess
-// harnesses run isolated from `~/.pig` without mutating the parent environment.
-func (h AppHome) Env() []string {
-	var env []string
-	if h.RootDir != "" {
-		env = append(env, "PIG_HOME="+h.RootDir)
-	}
-	if h.AgentDir != "" {
-		env = append(env, "PIG_CODING_AGENT_DIR="+h.AgentDir)
-	}
-	return env
-}
-
-// SessionSummary describes a persisted Pi/PiG JSONL session file discovered
-// under AppHome.SessionDir for rendering Desktop/Web session sidebars.
-type SessionSummary struct {
-	ID           string    `json:"id"`
-	Name         string    `json:"name,omitempty"`
-	Path         string    `json:"path"`
-	CWD          string    `json:"cwd,omitempty"`
-	CreatedAt    time.Time `json:"created_at,omitempty"`
-	UpdatedAt    time.Time `json:"updated_at"`
-	MessageCount int       `json:"message_count"`
-	SizeBytes    int64     `json:"size_bytes"`
-}
-
-// ListSessions scans sessionDir recursively for persisted `.jsonl` session
-// files and returns metadata summaries sorted newest-first by UpdatedAt.
-func ListSessions(sessionDir string) ([]SessionSummary, error) {
+// ListSessions scans sessionDir recursively for persisted Pi/PiG `.jsonl`
+// session files and returns metadata summaries sorted newest-first by UpdatedAt.
+func ListSessions(sessionDir string) ([]harness.SessionSummary, error) {
 	if strings.TrimSpace(sessionDir) == "" {
 		return nil, nil
 	}
@@ -222,7 +198,7 @@ func ListSessions(sessionDir string) ([]SessionSummary, error) {
 		return nil, fmt.Errorf("stat session dir %q: %w", sessionDir, err)
 	}
 
-	var out []SessionSummary
+	var out []harness.SessionSummary
 	err := filepath.WalkDir(sessionDir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -234,15 +210,14 @@ func ListSessions(sessionDir string) ([]SessionSummary, error) {
 		if err != nil {
 			return nil
 		}
-		sum := summarizeSessionFile(path, info)
-		out = append(out, sum)
+		out = append(out, summarizeSessionFile(path, info))
 		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("walk session dir %q: %w", sessionDir, err)
 	}
 
-	slices.SortFunc(out, func(a, b SessionSummary) int {
+	slices.SortFunc(out, func(a, b harness.SessionSummary) int {
 		if c := b.UpdatedAt.Compare(a.UpdatedAt); c != 0 {
 			return c
 		}
@@ -251,8 +226,8 @@ func ListSessions(sessionDir string) ([]SessionSummary, error) {
 	return out, nil
 }
 
-func summarizeSessionFile(path string, info fs.FileInfo) SessionSummary {
-	sum := SessionSummary{
+func summarizeSessionFile(path string, info fs.FileInfo) harness.SessionSummary {
+	sum := harness.SessionSummary{
 		ID:        strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)),
 		Path:      path,
 		UpdatedAt: info.ModTime().UTC(),

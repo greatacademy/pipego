@@ -1,4 +1,4 @@
-package coding_test
+package embed_test
 
 import (
 	"encoding/json"
@@ -16,12 +16,86 @@ import (
 
 	"github.com/greatacademy/pipego/frames"
 	"github.com/greatacademy/pipego/harness"
-	"github.com/greatacademy/pipego/harness/coding"
+	pigembed "github.com/greatacademy/pipego/harness/pig/embed"
 	"github.com/greatacademy/pipego/pipeline"
 )
 
+func TestAppHomeResolutionIsolationAndSessionListing(t *testing.T) {
+	tmp := t.TempDir()
+
+	// 1. Explicit HomeDir isolates AgentDir/SessionDir/CacheDir.
+	home, err := pigembed.ResolveAppHome(pigembed.AppHomeConfig{
+		AppName: "voice-studio",
+		HomeDir: filepath.Join(tmp, "studio-home"),
+	})
+	if err != nil {
+		t.Fatalf("ResolveAppHome: %v", err)
+	}
+	if home.InheritedPiG {
+		t.Fatalf("expected isolated home, got InheritedPiG=true")
+	}
+	if err := home.EnsureDirs(); err != nil {
+		t.Fatalf("EnsureDirs: %v", err)
+	}
+	for _, d := range []string{home.RootDir, home.AgentDir, home.SessionDir, home.CacheDir} {
+		st, statErr := os.Stat(d)
+		if statErr != nil || !st.IsDir() {
+			t.Fatalf("expected dir %q to exist: %v", d, statErr)
+		}
+	}
+
+	// 2. App-specific env var takes precedence over OS default.
+	envHome := filepath.Join(tmp, "env-home")
+	t.Setenv("MY_DESKTOP_APP_HOME", envHome)
+	resolvedEnv, err := pigembed.ResolveAppHome(pigembed.AppHomeConfig{AppName: "my-desktop-app"})
+	if err != nil {
+		t.Fatalf("ResolveAppHome via env: %v", err)
+	}
+	if resolvedEnv.RootDir != envHome {
+		t.Fatalf("RootDir = %q, want %q", resolvedEnv.RootDir, envHome)
+	}
+
+	// 3. Opt-in InheritPiGHome honors PIG_HOME and PIG_CODING_AGENT_DIR.
+	pigHome := filepath.Join(tmp, "pig-root")
+	pigAgent := filepath.Join(tmp, "pig-custom-agent")
+	t.Setenv("PIG_HOME", pigHome)
+	t.Setenv("PIG_CODING_AGENT_DIR", pigAgent)
+	inherited, err := pigembed.ResolveAppHome(pigembed.AppHomeConfig{
+		AppName:        "unused-when-inherited",
+		InheritPiGHome: true,
+	})
+	if err != nil {
+		t.Fatalf("ResolveAppHome InheritPiGHome: %v", err)
+	}
+	if !inherited.InheritedPiG || inherited.RootDir != pigHome || inherited.AgentDir != pigAgent {
+		t.Fatalf("unexpected inherited home: %+v", inherited)
+	}
+
+	// 4. ListSessions discovers nested PiG JSONL session files and parses metadata.
+	sub := filepath.Join(home.SessionDir, "proj-a")
+	if err := os.MkdirAll(sub, 0o700); err != nil {
+		t.Fatalf("mkdir session subdir: %v", err)
+	}
+	s1 := filepath.Join(sub, "s1.jsonl")
+	body := strings.Join([]string{
+		`{"type":"session","id":"sess-001","cwd":"/work/repo","timestamp":"2026-12-22T10:00:00Z"}`,
+		`{"type":"session_info","name":"Fix WebRTC ICE"}`,
+		`{"type":"message","message":{"role":"user","content":"hello"}}`,
+		`{"type":"message","message":{"role":"assistant","content":"hi"}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(s1, []byte(body), 0o600); err != nil {
+		t.Fatalf("write jsonl: %v", err)
+	}
+	list, err := pigembed.ListSessions(home.SessionDir)
+	if err != nil {
+		t.Fatalf("ListSessions: %v", err)
+	}
+	if len(list) != 1 || list[0].ID != "sess-001" || list[0].Name != "Fix WebRTC ICE" || list[0].CWD != "/work/repo" || list[0].MessageCount != 2 {
+		t.Fatalf("unexpected session summary: %+v", list)
+	}
+}
+
 func TestEmbeddedPiGBackendIsolatedAppHomeModeAAndUIBridge(t *testing.T) {
-	// 1. Local OpenAI-compatible SSE mock server driven by real PiG/coding in-process.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		chunks := []string{
@@ -36,12 +110,12 @@ func TestEmbeddedPiGBackendIsolatedAppHomeModeAAndUIBridge(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	// 2. Configure an isolated monolithic AppHome (never touches ~/.pig).
 	appRoot := filepath.Join(t.TempDir(), "my-desktop-app")
-	home, err := harness.ResolveAppHome(harness.AppHomeConfig{
+	homeCfg := pigembed.AppHomeConfig{
 		AppName: "my-desktop-app",
 		HomeDir: appRoot,
-	})
+	}
+	home, err := pigembed.ResolveAppHome(homeCfg)
 	if err != nil {
 		t.Fatalf("ResolveAppHome: %v", err)
 	}
@@ -63,34 +137,32 @@ func TestEmbeddedPiGBackendIsolatedAppHomeModeAAndUIBridge(t *testing.T) {
 		t.Fatalf("write models.json: %v", err)
 	}
 
-	workDir := t.TempDir()
-	backend := coding.NewBackend(coding.Config{
-		Home:             harness.AppHomeConfig{AppName: "my-desktop-app", HomeDir: appRoot},
+	backend := pigembed.NewBackend(pigembed.Config{
+		Home:             homeCfg,
 		InMemorySettings: true,
 		NoTools:          "all",
 	})
 
 	sess, err := backend.Open(t.Context(), harness.SessionOptions{
-		WorkDir:      workDir,
+		WorkDir:      t.TempDir(),
 		Provider:     "localmock",
 		Model:        "mock-1",
 		SystemPrompt: "Be concise.",
 		SessionName:  "Desktop Voice Session",
 	})
 	if err != nil {
-		t.Fatalf("coding.Backend.Open: %v", err)
+		t.Fatalf("embed.Backend.Open: %v", err)
 	}
 	defer func() { _ = sess.Close() }()
 
-	codingSess, ok := sess.(*coding.Session)
+	embedSess, ok := sess.(*pigembed.Session)
 	if !ok {
-		t.Fatalf("expected *coding.Session, got %T", sess)
+		t.Fatalf("expected *embed.Session, got %T", sess)
 	}
-	if codingSess.Home().AgentDir != home.AgentDir || codingSess.Home().SessionDir != home.SessionDir {
-		t.Fatalf("AppHome mismatch: got %+v, want %+v", codingSess.Home(), home)
+	if embedSess.Home().AgentDir != home.AgentDir || embedSess.Home().SessionDir != home.SessionDir {
+		t.Fatalf("AppHome mismatch: got %+v, want %+v", embedSess.Home(), home)
 	}
 
-	// 3. Drive the real embedded PiG session through Mode A harness.Processor.
 	proc := harness.NewProcessor(sess, harness.ProcessorConfig{
 		InterruptPolicy: harness.InterruptSteer,
 	})
@@ -128,7 +200,6 @@ func TestEmbeddedPiGBackendIsolatedAppHomeModeAAndUIBridge(t *testing.T) {
 		t.Fatalf("unexpected embedded PiG Mode A output: end=%v text=%q", gotEnd, gotText)
 	}
 
-	// 4. Verify live State/Stats and persisted JSONL session inside isolated AppHome.SessionDir.
 	st, err := sess.State(t.Context())
 	if err != nil {
 		t.Fatalf("State: %v", err)
@@ -140,24 +211,27 @@ func TestEmbeddedPiGBackendIsolatedAppHomeModeAAndUIBridge(t *testing.T) {
 		t.Fatalf("session file %q leaked outside isolated SessionDir %q", st.SessionFile, home.SessionDir)
 	}
 
-	persisted, err := harness.ListSessions(home.SessionDir)
+	// Verify RTVIBridge + WithSessionLister lists persisted sessions from isolated AppHome.
+	bridge := harness.NewRTVIBridge(sess, harness.WithSessionLister(embedSess.ListSessions))
+	listed, err := bridge.HandleClientMessage(t.Context(), harness.CmdAgentSessionList, nil)
 	if err != nil {
-		t.Fatalf("ListSessions: %v", err)
+		t.Fatalf("HandleClientMessage session.list: %v", err)
 	}
-	if len(persisted) == 0 {
-		t.Fatalf("expected at least 1 persisted JSONL session under %q", home.SessionDir)
+	m, _ := listed.(map[string]any)
+	summaries, _ := m["sessions"].([]harness.SessionSummary)
+	if len(summaries) == 0 {
+		t.Fatalf("expected persisted JSONL sessions via WithSessionLister, got %+v", listed)
 	}
 
-	// 5. Verify interactive extension.UIContext Confirm dialog bridges via UIRequest -> RespondUI.
+	// Verify interactive extension.UIContext Confirm dialog bridges via UIRequest -> RespondUI.
 	confirmCh := make(chan bool, 1)
 	go func() {
-		okVal, cErr := codingSess.UIContext().Confirm(t.Context(), "Approve edit", "Write main.go?", extension.ExtensionUIDialogOptions{})
+		okVal, cErr := embedSess.UIContext().Confirm(t.Context(), "Approve edit", "Write main.go?", extension.ExtensionUIDialogOptions{})
 		if cErr == nil {
 			confirmCh <- okVal
 		}
 	}()
 
-	// Wait for the UIRequest frame to surface on the downstream pipeline as an RTVI server-message.
 	deadline = time.Now().Add(2 * time.Second)
 	var reqID string
 	for time.Now().Before(deadline) && reqID == "" {

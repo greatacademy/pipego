@@ -8,7 +8,7 @@ use (
 	./cmd/pipego
 	./dsp
 	./examples
-	./harness/coding
+	./harness/pig/embed
 	./smartturn
 	./text
 	./transports/livekit

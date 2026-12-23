@@ -126,16 +126,37 @@ func EventToRTVI(ev Event) (rtvi.Message, bool) {
 	}
 }
 
-// RTVIBridge wires incoming RTVI `client-message` commands (`agent.*`) to a
-// live harness Session and AppHome session store.
-type RTVIBridge struct {
-	session Session
-	home    AppHome
+// SessionLister returns persisted session summaries for `agent.session.list`
+// (for example, `embedSess.ListSessions` in harness/pig/embed).
+type SessionLister func(ctx context.Context) ([]SessionSummary, error)
+
+// RTVIBridgeOption configures an RTVIBridge.
+type RTVIBridgeOption func(*RTVIBridge)
+
+// WithSessionLister configures how `agent.session.list` discovers persisted
+// sessions (typically supplied by an embedded harness with an AppHome).
+func WithSessionLister(fn SessionLister) RTVIBridgeOption {
+	return func(b *RTVIBridge) {
+		b.listSessions = fn
+	}
 }
 
-// NewRTVIBridge creates an RTVI command bridge for session and home.
-func NewRTVIBridge(session Session, home AppHome) *RTVIBridge {
-	return &RTVIBridge{session: session, home: home}
+// RTVIBridge wires incoming RTVI `client-message` commands (`agent.*`) to a
+// live harness Session and optional SessionLister.
+type RTVIBridge struct {
+	session      Session
+	listSessions SessionLister
+}
+
+// NewRTVIBridge creates an RTVI command bridge for session.
+func NewRTVIBridge(session Session, opts ...RTVIBridgeOption) *RTVIBridge {
+	b := &RTVIBridge{session: session}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(b)
+		}
+	}
+	return b
 }
 
 // Attach installs the bridge on rp.SetClientMessageHandler, chaining fallback
@@ -251,7 +272,10 @@ func (b *RTVIBridge) HandleClientMessage(ctx context.Context, msgType string, da
 		return map[string]any{"ok": err == nil}, err
 
 	case CmdAgentSessionList:
-		sessions, err := ListSessions(b.home.SessionDir)
+		if b.listSessions == nil {
+			return map[string]any{"sessions": []SessionSummary{}}, nil
+		}
+		sessions, err := b.listSessions(ctx)
 		return map[string]any{"sessions": sessions}, err
 
 	case CmdAgentSessionSwitch:

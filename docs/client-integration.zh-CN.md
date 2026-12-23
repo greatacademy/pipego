@@ -331,7 +331,7 @@ PipeGo 提供零 CGO 的纯 Go 客户端库 `client`，适用于 Go 微服务、
 
 ## 7. Agent Harness 与桌面端工作台协议（基于 RTVI `agent.*`）
 
-将 PipeGo 与 Agent Harness（根模块 `harness/` RPC 或可选子模块 `harness/coding` 进程内嵌入 PiG）结合时，**无需修改或 fork 任何官方客户端 SDK**。所有 Pipecat 官方 SDK（JS、React、iOS、Android、C++）及 PipeGo Go `client` 均直接通过标准 RTVI v1.0 的 `server-message` / `client-message` 通道收发结构化 `agent.*` 事件：
+将 PipeGo 与 Agent Harness（根模块 `harness/pig/rpc` 或可选子模块 `harness/pig/embed` 进程内嵌入 PiG）结合时，**无需修改或 fork 任何官方客户端 SDK**。所有 Pipecat 官方 SDK（JS、React、iOS、Android、C++）及 PipeGo Go `client` 均直接通过标准 RTVI v1.0 的 `server-message` / `client-message` 通道收发结构化 `agent.*` 事件：
 
 | 方向 | 子类型（`t`） | 用途 |
 | :--- | :--- | :--- |

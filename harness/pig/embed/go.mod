@@ -1,4 +1,4 @@
-module github.com/greatacademy/pipego/harness/coding
+module github.com/greatacademy/pipego/harness/pig/embed
 
 go 1.27.5
 
@@ -33,4 +33,4 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
-replace github.com/greatacademy/pipego => ../..
+replace github.com/greatacademy/pipego => ../../..

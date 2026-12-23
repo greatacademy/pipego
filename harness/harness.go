@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"encoding/json"
+	"time"
 )
 
 // StreamingBehavior controls how a prompt sent while the harness is already
@@ -30,11 +31,10 @@ type PromptOptions struct {
 }
 
 // SessionOptions configures opening a new or resumed harness Session.
+// Implementation-specific details (such as isolated AppHome directories for
+// in-process embedded harnesses or socket paths for RPC daemons) live on the
+// respective Backend's Config.
 type SessionOptions struct {
-	// Home pins the isolated application home directory. If RootDir is empty,
-	// Backends resolve defaults via ResolveAppHome(AppHomeConfig{}).
-	Home AppHome
-
 	// WorkDir is the project working directory for coding/tool execution.
 	WorkDir string
 
@@ -52,11 +52,24 @@ type SessionOptions struct {
 	// SessionName sets an initial display name for the session.
 	SessionName string
 
-	// ResumePath opens an existing persisted JSONL session file when non-empty.
+	// ResumePath opens an existing persisted session file when non-empty.
 	ResumePath string
 
 	// NoSession disables on-disk session persistence (ephemeral in-memory mode).
 	NoSession bool
+}
+
+// SessionSummary describes a persisted session entry for rendering Desktop/Web
+// session history sidebars over RTVI `agent.session.list`.
+type SessionSummary struct {
+	ID           string    `json:"id"`
+	Name         string    `json:"name,omitempty"`
+	Path         string    `json:"path"`
+	CWD          string    `json:"cwd,omitempty"`
+	CreatedAt    time.Time `json:"created_at,omitempty"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	MessageCount int       `json:"message_count"`
+	SizeBytes    int64     `json:"size_bytes"`
 }
 
 // SessionState reports the live runtime state of a harness Session.
@@ -189,7 +202,7 @@ type Session interface {
 	Close() error
 }
 
-// Backend opens harness Sessions (e.g. PiG JSONL RPC or embedded harness/coding SDK).
+// Backend opens harness Sessions (e.g. harness/pig/rpc or harness/pig/embed).
 type Backend interface {
 	Open(ctx context.Context, opts SessionOptions) (Session, error)
 }

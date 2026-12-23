@@ -1,4 +1,4 @@
-package harness_test
+package rpc_test
 
 import (
 	"bufio"
@@ -15,93 +15,13 @@ import (
 
 	"github.com/greatacademy/pipego/frames"
 	"github.com/greatacademy/pipego/harness"
+	pigrpc "github.com/greatacademy/pipego/harness/pig/rpc"
 	"github.com/greatacademy/pipego/llm"
 	"github.com/greatacademy/pipego/pipeline"
 	"github.com/greatacademy/pipego/rtvi"
 	"github.com/greatacademy/pipego/worker"
 )
 
-func TestAppHomeResolutionIsolationAndSessionListing(t *testing.T) {
-	tmp := t.TempDir()
-
-	// 1. Explicit HomeDir isolates AgentDir/SessionDir/CacheDir and Env().
-	home, err := harness.ResolveAppHome(harness.AppHomeConfig{
-		AppName: "voice-studio",
-		HomeDir: filepath.Join(tmp, "studio-home"),
-	})
-	if err != nil {
-		t.Fatalf("ResolveAppHome: %v", err)
-	}
-	if home.InheritedPiG {
-		t.Fatalf("expected isolated home, got InheritedPiG=true")
-	}
-	if err := home.EnsureDirs(); err != nil {
-		t.Fatalf("EnsureDirs: %v", err)
-	}
-	for _, d := range []string{home.RootDir, home.AgentDir, home.SessionDir, home.CacheDir} {
-		st, statErr := os.Stat(d)
-		if statErr != nil || !st.IsDir() {
-			t.Fatalf("expected dir %q to exist: %v", d, statErr)
-		}
-	}
-	envJoined := strings.Join(home.Env(), "\n")
-	if !strings.Contains(envJoined, "PIG_HOME="+home.RootDir) || !strings.Contains(envJoined, "PIG_CODING_AGENT_DIR="+home.AgentDir) {
-		t.Fatalf("unexpected AppHome.Env(): %v", home.Env())
-	}
-
-	// 2. App-specific env var takes precedence over OS default.
-	envHome := filepath.Join(tmp, "env-home")
-	t.Setenv("MY_DESKTOP_APP_HOME", envHome)
-	resolvedEnv, err := harness.ResolveAppHome(harness.AppHomeConfig{AppName: "my-desktop-app"})
-	if err != nil {
-		t.Fatalf("ResolveAppHome via env: %v", err)
-	}
-	if resolvedEnv.RootDir != envHome {
-		t.Fatalf("RootDir = %q, want %q", resolvedEnv.RootDir, envHome)
-	}
-
-	// 3. Opt-in InheritPiGHome honors PIG_HOME and PIG_CODING_AGENT_DIR.
-	pigHome := filepath.Join(tmp, "pig-root")
-	pigAgent := filepath.Join(tmp, "pig-custom-agent")
-	t.Setenv("PIG_HOME", pigHome)
-	t.Setenv("PIG_CODING_AGENT_DIR", pigAgent)
-	inherited, err := harness.ResolveAppHome(harness.AppHomeConfig{
-		AppName:        "unused-when-inherited",
-		InheritPiGHome: true,
-	})
-	if err != nil {
-		t.Fatalf("ResolveAppHome InheritPiGHome: %v", err)
-	}
-	if !inherited.InheritedPiG || inherited.RootDir != pigHome || inherited.AgentDir != pigAgent {
-		t.Fatalf("unexpected inherited home: %+v", inherited)
-	}
-
-	// 4. ListSessions discovers nested PiG JSONL session files and parses metadata.
-	sub := filepath.Join(home.SessionDir, "proj-a")
-	if err := os.MkdirAll(sub, 0o700); err != nil {
-		t.Fatalf("mkdir session subdir: %v", err)
-	}
-	s1 := filepath.Join(sub, "s1.jsonl")
-	body := strings.Join([]string{
-		`{"type":"session","id":"sess-001","cwd":"/work/repo","timestamp":"2026-12-22T10:00:00Z"}`,
-		`{"type":"session_info","name":"Fix WebRTC ICE"}`,
-		`{"type":"message","message":{"role":"user","content":"hello"}}`,
-		`{"type":"message","message":{"role":"assistant","content":"hi"}}`,
-	}, "\n") + "\n"
-	if err := os.WriteFile(s1, []byte(body), 0o600); err != nil {
-		t.Fatalf("write jsonl: %v", err)
-	}
-	list, err := harness.ListSessions(home.SessionDir)
-	if err != nil {
-		t.Fatalf("ListSessions: %v", err)
-	}
-	if len(list) != 1 || list[0].ID != "sess-001" || list[0].Name != "Fix WebRTC ICE" || list[0].CWD != "/work/repo" || list[0].MessageCount != 2 {
-		t.Fatalf("unexpected session summary: %+v", list)
-	}
-}
-
-// startMockPiGRPCServer serves the Pi 1.9.0 / PiG JSONL RPC protocol over any
-// io.ReadWriteCloser (works for both io.Pipe and real Unix domain sockets).
 func startMockPiGRPCServer(t *testing.T, r io.Reader, w io.Writer) *mockPiGRPCState {
 	t.Helper()
 	st := &mockPiGRPCState{}
@@ -305,17 +225,15 @@ func TestRPCUnixSocketModeAInlineAndRTVIBridge(t *testing.T) {
 		stateCh <- startMockPiGRPCServer(t, conn, conn)
 	}()
 
-	backend := harness.NewRPCBackend(harness.RPCConfig{SocketPath: sockPath})
+	backend := pigrpc.NewBackend(pigrpc.Config{SocketPath: sockPath})
 	sess, err := backend.Open(t.Context(), harness.SessionOptions{})
 	if err != nil {
-		t.Fatalf("RPCBackend.Open(unix): %v", err)
+		t.Fatalf("rpc.Backend.Open(unix): %v", err)
 	}
 	defer func() { _ = sess.Close() }()
 
 	mockState := <-stateCh
 
-	// Verify Mode A inline processor translates events into LLM/Tool/RTVI frames
-	// while keeping thinking deltas off TTS (only on RTVI server-message).
 	proc := harness.NewProcessor(sess, harness.ProcessorConfig{
 		InterruptPolicy: harness.InterruptSteer,
 	})
@@ -398,8 +316,7 @@ func TestRPCUnixSocketModeAInlineAndRTVIBridge(t *testing.T) {
 	}
 
 	// Verify RTVIBridge handles client-message approvals, state, stats, and steer.
-	home, _ := harness.ResolveAppHome(harness.AppHomeConfig{HomeDir: t.TempDir()})
-	bridge := harness.NewRTVIBridge(sess, home)
+	bridge := harness.NewRTVIBridge(sess)
 	confirmed := true
 	if _, err := bridge.HandleClientMessage(t.Context(), harness.CmdAgentUIResponse, harness.UIResponse{
 		ID:        "ui-42",
@@ -432,11 +349,11 @@ func TestModeBAsyncWorkerAndDelegationTools(t *testing.T) {
 	s2cR, s2cW := io.Pipe()
 	mockState := startMockPiGRPCServer(t, c2sR, s2cW)
 
-	sess := harness.NewRPCSessionFromIO(s2cR, c2sW, func() error {
+	sess := pigrpc.NewSessionFromIO(s2cR, c2sW, func() error {
 		_ = c2sW.Close()
 		_ = s2cW.Close()
 		return nil
-	}, harness.RPCConfig{})
+	}, pigrpc.Config{})
 	defer func() { _ = sess.Close() }()
 
 	bgWorker := harness.NewWorker(sess, harness.WorkerConfig{Name: "coding-agent"})
@@ -473,7 +390,6 @@ func TestModeBAsyncWorkerAndDelegationTools(t *testing.T) {
 		},
 	})
 
-	// Execute dispatch_agent_task via llm.Context tool registry.
 	out, err := lctx.InvokeTool(runCtx, "dispatch_agent_task", map[string]any{"task": "audit modules"})
 	if err != nil {
 		t.Fatalf("dispatch_agent_task failed: %v", err)
@@ -490,7 +406,6 @@ func TestModeBAsyncWorkerAndDelegationTools(t *testing.T) {
 		t.Fatalf("expected streaming TaskUpdates (started/tool/text/settled), got %d", gotUpdates)
 	}
 
-	// Execute steer_agent_task and cancel_agent_task tools.
 	if _, err := lctx.InvokeTool(runCtx, "steer_agent_task", map[string]any{"message": "focus on tests"}); err != nil {
 		t.Fatalf("steer_agent_task: %v", err)
 	}

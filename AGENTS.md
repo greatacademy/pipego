@@ -33,8 +33,8 @@ Every Go module works standalone without Nx: `go test -race ./frames/...` (root 
 
 ### Modules & Dependencies
 - PipeGo uses an idiomatic Go root layout consolidated into **14 Go modules** (`go 1.27.5`):
-  - **Root module** (`github.com/greatacademy/pipego`, zero `replace` directives): all lightweight core packages (`audio`, `bus`, `bus/pgmq`, `classifiers`, `eval`, `expressive`, `flows`, `frames`, `harness`, `llm`, `otel`, `pipeline`, `proto`, `rtvi`, `turns`, `worker`), all 11 `providers/*`, and lightweight transports (`transports/{avatar,daily,local,moq,websocket}`).
-  - **13 optional/heavy submodules**: `bus/nats`, `bus/valkey`, `transports/webrtc`, `transports/whatsapp`, `transports/livekit`, `transports/sip`, `client`, `dsp`, `text`, `smartturn`, `harness/coding`, `cmd/pipego`, and `examples`.
+  - **Root module** (`github.com/greatacademy/pipego`, zero `replace` directives): all lightweight core packages (`audio`, `bus`, `bus/pgmq`, `classifiers`, `eval`, `expressive`, `flows`, `frames`, `harness`, `harness/pig/rpc`, `llm`, `otel`, `pipeline`, `proto`, `rtvi`, `turns`, `worker`), all 11 `providers/*`, and lightweight transports (`transports/{avatar,daily,local,moq,websocket}`).
+  - **13 optional/heavy submodules**: `bus/nats`, `bus/valkey`, `transports/webrtc`, `transports/whatsapp`, `transports/livekit`, `transports/sip`, `client`, `dsp`, `text`, `smartturn`, `harness/pig/embed`, `cmd/pipego`, and `examples`.
 - Submodule in-repo dependencies are declared **both** in `go.work` and in each submodule's `go.mod` (`require` + relative `replace`) so `GOWORK=off go mod tidy` works:
   ```bash
   go mod edit -require=github.com/greatacademy/pipego@v0.0.0 -replace=github.com/greatacademy/pipego=../..

@@ -331,7 +331,7 @@ Any language with a WebSocket library (Python, Rust, Node.js, `websocat`) can ta
 
 ## 7. Agent Harness & Desktop App UI Protocol (`agent.*` over RTVI)
 
-When pairing PipeGo with an Agent Harness (`harness/` RPC or embedded `harness/coding` via PiG), **no client SDK fork is required**. Official Pipecat JS/React/iOS/Android/C++ SDKs and PipeGo's Go `client` exchange structured `agent.*` events over standard RTVI v1.0 `server-message` / `client-message` channels:
+When pairing PipeGo with an Agent Harness (`harness/pig/rpc` or embedded `harness/pig/embed` via PiG), **no client SDK fork is required**. Official Pipecat JS/React/iOS/Android/C++ SDKs and PipeGo's Go `client` exchange structured `agent.*` events over standard RTVI v1.0 `server-message` / `client-message` channels:
 
 | Direction | Subtype (`t`) | Purpose |
 | :--- | :--- | :--- |
