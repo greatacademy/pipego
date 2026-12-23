@@ -28,6 +28,7 @@ dist/
 /examples/s3-recording/s3-recording
 /examples/moq-agent/moq-agent
 /examples/rtvi-client-control/rtvi-client-control
+/examples/pig-voice-agent/pig-voice-agent
 target/
 *.test
 *.out

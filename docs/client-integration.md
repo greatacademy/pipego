@@ -326,3 +326,24 @@ Any language with a WebSocket library (Python, Rust, Node.js, `websocat`) can ta
 {"label": "rtvi-ai", "type": "bot-ready", "id": "1", "data": {"version": "1.1.0"}}
 {"label": "rtvi-ai", "type": "bot-llm-text", "data": {"text": "Hello! How can I help?"}}
 ```
+
+---
+
+## 7. Agent Harness & Desktop App UI Protocol (`agent.*` over RTVI)
+
+When pairing PipeGo with an Agent Harness (`harness/` RPC or embedded `harness/coding` via PiG), **no client SDK fork is required**. Official Pipecat JS/React/iOS/Android/C++ SDKs and PipeGo's Go `client` exchange structured `agent.*` events over standard RTVI v1.0 `server-message` / `client-message` channels:
+
+| Direction | Subtype (`t`) | Purpose |
+| :--- | :--- | :--- |
+| Server → Client (`server-message`) | `agent.run.start` / `agent.run.settled` | Turn lifecycle (including `aborted: true/false`) |
+| Server → Client (`server-message`) | `agent.thinking.delta` | Collapsible reasoning stream (kept off TTS) |
+| Server → Client (`server-message`) | `agent.tool.start` / `agent.tool.update` / `agent.tool.end` | Live tool cards, diffs, outputs, and execution durations |
+| Server → Client (`server-message`) | `agent.bash.update` | Streaming terminal output deltas |
+| Server → Client (`server-message`) | `agent.ui.request` | Interactive approval/select/input dialogs and status toasts |
+| Server → Client (`server-message`) | `agent.task.status` | Mode B asynchronous background task milestones |
+| Client → Server (`client-message`) | `agent.prompt` / `agent.steer` / `agent.follow_up` / `agent.abort` | Text prompts, mid-flight steering, and cancellation |
+| Client → Server (`client-message`) | `agent.ui.response` | Answer a pending `agent.ui.request` (`confirmed`, `value`, `cancelled`) |
+| Client → Server (`client-message`) | `agent.session.list` / `agent.session.switch` / `agent.session.fork` | Sidebar session history (from isolated `AppHome.SessionDir`) and branching |
+| Client → Server (`client-message`) | `agent.state` / `agent.stats` / `agent.compact` / `agent.model.set` / `agent.thinking.set` | Live model, reasoning effort, token/cost meter, and compaction controls |
+
+In Go clients (`client`), use the typed helpers (`client.ParseAgentEvent`, `c.SteerAgent`, `c.ApproveAgentUI`, `c.ListAgentSessions`). In React/Desktop apps (Wails, Tauri, Electron), subscribe via `useRTVIClientEvent(RTVIEvent.ServerMessage, ...)` and send responses with `client.sendClientMessage("agent.ui.response", ...)`.

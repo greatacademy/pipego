@@ -14,7 +14,7 @@
 * **生产级实时高并发**：单节点支撑数百至上千路全双工音视频会话，具备可预测的 P99 延迟、极低 GC 抖动，彻底消除 GIL 竞争。
 * **核心框架全量对齐**：完整实现现代实时语音/多模态 Agent 全部子系统——帧体系、双向优先级管道、时钟抽象、Producer/Consumer 旁路通道、文件存储、视频抽帧器、预测委托、门控语音信箱检测、SSRF/Origin/脱敏安全防护、过滤器、服务热切换、全套观测器、Worker、消息总线（进程内/NATS/Valkey/PostgreSQL PGMQ + UI 通道）、注册表、Job RPC、宽带编解码/DSP/混音/S3 与双轨流式录音/DTMF、分类器体系、表现力感知与情绪标签系统、轮次全套启停/静音/空闲/Eager 推测控制、上下文摘要与 TTS 缓存、结构化对话流引擎（Flows）、流式文本与 13 种 TTS 口语化转换、RTVI v1.0、自主 Persona 与音频注入行为评测以及分层配置 CLI/运行器。
 * **Go 原生 SDK 体验**：完全采用地道 Go 惯用法（接口组合、Functional Options、`context.Context`、泛型）与简洁根目录导入路径（`github.com/greatacademy/pipego/pipeline`、`.../providers/openai`、`.../transports/webrtc`）。
-* **务实的 13 模块划分**：轻量根模块（`github.com/greatacademy/pipego`）汇总全部核心包、11 个纯 HTTP/WS AI 服务商及轻量传输层，零 `replace` 指令；重型传输层（`webrtc`、`livekit`、`sip`、`whatsapp`）、分布式总线驱动（`nats`、`valkey`）、内嵌 WASM/ONNX 模块（`dsp`、`text`、`smartturn`）、Go 客户端（`client`）、CLI（`cmd/pipego`）及 `examples` 保持独立可选子模块。
+* **务实的 14 模块划分**：轻量根模块（`github.com/greatacademy/pipego`）汇总全部核心包（含 `harness/` 通用 Agent Harness 抽象、独立应用 `AppHome`、PiG/Pi JSONL RPC、模式 A/B 与 RTVI `agent.*` 桥接）、11 个纯 HTTP/WS AI 服务商及轻量传输层，零 `replace` 指令；重型传输层（`webrtc`、`livekit`、`sip`、`whatsapp`）、分布式总线驱动（`nats`、`valkey`）、内嵌 WASM/ONNX 模块（`dsp`、`text`、`smartturn`）、进程内嵌入式 PiG SDK（`harness/coding`）、Go 客户端（`client`）、CLI（`cmd/pipego`）及 `examples` 保持独立可选子模块。
 * **核心零 CGO（`CGO_ENABLED=0`）**：所有 Go 模块、网络传输层与云端服务商均以 `CGO_ENABLED=0` 构建。原生音频 DSP、48kHz Opus 编解码、SmartTurn v3.2 神经网络推理及可选 MoQ/Daily 桥接通过内嵌 WASM（`wazero`）、纯 Go 量化 ONNX 引擎或 `ebitengine/purego` 动态 FFI 零 CGO 运行。
 * **契约先行**：跨 Worker 总线信封、Job RPC 与控制面 API 使用 Protobuf（`edition = "2023"`）+ `buf` + Connect；完整支持 RTVI v1.0 协议对接 Web/移动端客户端。
 * **确定性并发测试**：全面覆盖 `go test -race`、`SimulatedClock` 与 `pipeline.Harness` 实时并发测试。
@@ -26,7 +26,7 @@
 ### 1.3 工程原则
 1. **自底向上**：先完成核心包及完备的 `-race` 测试，再向上构建传输层与应用层。
 2. **Go 侧零 CGO**：所有 Go 模块严格保持 `CGO_ENABLED=0`。
-3. **模块可独立测试**：13 个 Go 模块均可独立执行 `GOWORK=off go test -race ./...` 与 `GOWORK=off go mod tidy -diff`。
+3. **模块可独立测试**：14 个 Go 模块均可独立执行 `GOWORK=off go test -race ./...` 与 `GOWORK=off go mod tidy -diff`。
 4. **严格依赖方向**：由 `.golangci.yml` 中的 `depguard` 强制。核心包不得导入 `transports/*`、`providers/*`、`cmd/*` 或 `examples/*`；传输层与服务商互不导入。
 5. **可观测性一等支持**：库仅依赖 OpenTelemetry API（`otel`）与 `log/slog`；由 `cmd/` 与 `examples/` 统一装配 SDK 与导出器。
 
@@ -36,7 +36,7 @@
 
 | 维度 | 选型 | 说明 |
 | :--- | :--- | :--- |
-| **主语言** | **Go 1.27** | `iter.Seq`、`log/slog`、`testing/synctest`、`testing.B.Loop`、现代 `net/http` 路由 |
+| **主语言** | **Go 1.27.5** | `iter.Seq`、`log/slog`、`testing/synctest`、`testing.B.Loop`、现代 `net/http` 路由 |
 | **原生计算 / DSP** | **Rust（Edition 2024）** + **纯 Go ONNX** | SIMD 音频 DSP、8kHz + 16kHz Silero VAD v5、Whisper Log-Mel、QDQ ONNX SmartTurn v3.2 |
 | **WASM 运行时** | **`wazero`**（纯 Go） | 零 CGO 执行内嵌 Rust WASM 模块，支持 SIMD128 |
 | **动态 FFI（可选）** | **`ebitengine/purego`** | 零 CGO 动态加载 `libopus`（48kHz Opus）、`libpipego_smartturn`（`ort` 原生加速）、`libpipego_moq`（`moq-net` + `hang` + `moq-tokio`）与 `libpipego_daily`（运行时 `libdaily_core` WebRTC 桥接） |
@@ -67,7 +67,7 @@ Go 掌控全部并发编排、网络传输、对话流与云端 I/O；每个混�
 
 ## 4. 仓库目录结构与依赖方向
 
-PipeGo 在 `go.work` 中组织 13 个 Go 模块——1 个轻量根模块（`github.com/greatacademy/pipego`）+ 12 个隔离的可选子模块（`[子模块]`）：
+PipeGo 在 `go.work` 中组织 14 个 Go 模块——1 个轻量根模块（`github.com/greatacademy/pipego`）+ 13 个隔离的可选子模块（`[子模块]`）：
 
 ```text
 pipego/
@@ -94,6 +94,8 @@ pipego/
 ├── rtvi/                           # [根模块] RTVI v1.0 全量协议消息、Processor 与 Observer
 ├── otel/                           # [根模块] OpenTelemetry API-only 延迟/TTFB/打断观测器
 ├── eval/                           # [根模块] YAML 场景、LLM 裁判、自主 Persona 多轮仿真、音频注入评测与 EventMatcher
+├── harness/                        # [根模块] 通用 Agent Harness 接口、独立应用 AppHome 隔离、PiG/Pi JSONL RPC（stdio + Unix Socket）、模式 A 内联处理器、模式 B 异步 Worker、RTVI `agent.*` 桥接
+│   └── coding/                     # [子模块] 进程内嵌入 PiG（`github.com/Pi-in-Go/PiG/coding`）Go SDK（严格隔离 AppHome）
 │
 ├── dsp/                            # [子模块 + dsp/rust/] rubato、nnnoiseless、8kHz/16kHz Silero VAD v5（WASM）
 ├── text/                           # [子模块 + text/rust/] 流式分句、表达标签与 13 种 TTS 口语转换（WASM）
@@ -131,7 +133,7 @@ pipego/
 │   ├── nx-go/                      # Nx Go 模块推断插件
 │   └── nx-cargo/                   # Nx Cargo 工作区插件
 │
-└── examples/                       # [子模块] 19 个可运行端到端示例项目
+└── examples/                       # [子模块] 20 个可运行端到端示例项目
 ```
 
 ### 依赖规则（由 `depguard` 强制）

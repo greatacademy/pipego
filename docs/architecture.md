@@ -14,7 +14,7 @@
 * **Production-grade real-time concurrency**: Support hundreds to thousands of concurrent full-duplex audio/video sessions per node with predictable P99 latency, minimal GC jitter, and zero GIL contention.
 * **Complete core framework parity**: Implement every modern real-time voice/multimodal subsystem—frames, bidirectional priority pipelines, clocks, producer/consumer side-channels, file storage, video samplers, predictive delegation, voicemail gating, security guards, filters, service switchers, observers, workers, bus (Local/NATS/Valkey/PGMQ + UI channels), registry, job RPC, audio DSP/codecs/mixing/S3 recording/DTMF, classifiers, expressive perception & tone tagging, turn strategies/muting/idle/eager speculation, context summarization & TTS caching, structured conversation flows, streaming text/13 TTS transforms, RTVI v1.0, autonomous persona & audio evals, and CLI/runner.
 * **Go-first SDK ergonomics**: Idiomatic Go APIs using interfaces, functional options, `context.Context`, and generics — with clean root imports (`github.com/greatacademy/pipego/pipeline`, `.../providers/openai`, `.../transports/webrtc`).
-* **Pragmatic 13-module layout**: A lightweight root module (`github.com/greatacademy/pipego`) bundles all core packages, all 11 pure-HTTP/WS AI providers, and lightweight transports with zero `replace` directives; heavy transports (`webrtc`, `livekit`, `sip`, `whatsapp`), distributed bus drivers (`nats`, `valkey`), embedded-WASM/ONNX modules (`dsp`, `text`, `smartturn`), Go client (`client`), CLI (`cmd/pipego`), and `examples` stay isolated as optional submodules.
+* **Pragmatic 14-module layout**: A lightweight root module (`github.com/greatacademy/pipego`) bundles all core packages (including `harness/` for Agent Harness RPC, Mode A inline, Mode B async worker, and `AppHome` isolation), all 11 pure-HTTP/WS AI providers, and lightweight transports with zero `replace` directives; heavy transports (`webrtc`, `livekit`, `sip`, `whatsapp`), distributed bus drivers (`nats`, `valkey`), embedded-WASM/ONNX modules (`dsp`, `text`, `smartturn`), in-process PiG coding SDK (`harness/coding`), Go client (`client`), CLI (`cmd/pipego`), and `examples` stay isolated as optional submodules.
 * **Zero-CGO core (`CGO_ENABLED=0`)**: All Go modules, network transports, and cloud providers compile cleanly with `CGO_ENABLED=0`. Native DSP, Opus wideband audio, SmartTurn v3.2 ML inference, and optional MoQ/Daily bridges execute with zero CGO via embedded WASM (`wazero`), pure-Go quantized ONNX runners, or `ebitengine/purego` dynamic FFI.
 * **Contract-first interoperability**: Protobuf (`edition = "2023"`) + `buf` + Connect for cross-worker bus envelopes, Job RPC, and control surfaces; full RTVI v1.0 protocol support for web/mobile clients.
 * **Deterministic concurrency testing**: First-class `go test -race`, `SimulatedClock`, and `pipeline.Harness` coverage across all runtime behaviors.
@@ -26,7 +26,7 @@
 ### 1.3 Engineering Principles
 1. **Bottom-up core**: Build self-contained core packages with `-race` coverage before higher layers.
 2. **No CGO in Go**: Keep `CGO_ENABLED=0` across every Go module.
-3. **Standalone modules**: Every one of the 13 Go modules is independently testable via `GOWORK=off go test -race ./...` and `GOWORK=off go mod tidy -diff`.
+3. **Standalone modules**: Every one of the 14 Go modules is independently testable via `GOWORK=off go test -race ./...` and `GOWORK=off go mod tidy -diff`.
 4. **Strict dependency direction**: Enforced by `depguard` in `.golangci.yml`. Core packages never import `transports/*`, `providers/*`, `cmd/*`, or `examples/*`; transports and providers never import each other.
 5. **Observability as a first-class citizen**: Libraries use the OpenTelemetry API only (`otel`) plus `log/slog`; `cmd/` and `examples/` wire SDKs and exporters.
 
@@ -36,7 +36,7 @@
 
 | Layer | Choice | Rationale |
 | :--- | :--- | :--- |
-| **Primary Language** | **Go 1.27** | `iter.Seq`, `log/slog`, `testing/synctest`, `testing.B.Loop`, modern `net/http` routing |
+| **Primary Language** | **Go 1.27.5** | `iter.Seq`, `log/slog`, `testing/synctest`, `testing.B.Loop`, modern `net/http` routing |
 | **Native Compute / DSP** | **Rust (Edition 2024)** + **Pure-Go ONNX** | SIMD audio DSP, 8kHz + 16kHz Silero VAD v5, Whisper Log-Mel, QDQ ONNX SmartTurn v3.2 |
 | **WASM Runtime** | **`wazero`** (pure Go) | Zero-CGO execution of embedded Rust WASM modules with SIMD128 support |
 | **Dynamic FFI (Optional)** | **`ebitengine/purego`** | Zero-CGO loading of `libopus` (48kHz Opus), `libpipego_smartturn` (`ort` ONNX Runtime), `libpipego_moq` (`moq-net` + `hang` + `moq-tokio`), and `libpipego_daily` (runtime `libdaily_core` WebRTC bridge) |
@@ -67,7 +67,7 @@ Go owns all concurrency, networking, pipeline orchestration, flows, transports, 
 
 ## 4. Repository Layout & Dependency Direction
 
-PipeGo organizes 13 Go modules in `go.work` — one lightweight root module (`github.com/greatacademy/pipego`) plus 12 isolated submodules (`[Submodule]`):
+PipeGo organizes 14 Go modules in `go.work` — one lightweight root module (`github.com/greatacademy/pipego`) plus 13 isolated submodules (`[Submodule]`):
 
 ```text
 pipego/
@@ -94,6 +94,8 @@ pipego/
 ├── rtvi/                           # [Root] Full RTVI v1.0 protocol messages, Processor & Observer
 ├── otel/                           # [Root] OpenTelemetry API-only latency/TTFB/interruption observer
 ├── eval/                           # [Root] YAML scenarios, LLM Judge, Autonomous Persona RunSimulation, RunAudioScenario, EventMatcher
+├── harness/                        # [Root] Universal Agent Harness contract, isolated AppHome, PiG/Pi JSONL RPC (stdio + Unix socket), Mode A inline Processor, Mode B async Worker, RTVI `agent.*` bridge
+│   └── coding/                     # [Submodule] In-process PiG (`github.com/Pi-in-Go/PiG/coding`) embedded Go SDK with strict AppHome isolation
 │
 ├── dsp/                            # [Submodule + dsp/rust/] rubato, nnnoiseless, 8kHz/16kHz Silero VAD v5 (WASM)
 ├── text/                           # [Submodule + text/rust/] SentenceSegmenter, Expressive, 13 Spoken TTS Transforms (WASM)
@@ -131,7 +133,7 @@ pipego/
 │   ├── nx-go/                      # Nx Go module inference plugin
 │   └── nx-cargo/                   # Nx Cargo workspace plugin
 │
-└── examples/                       # [Submodule] 19 runnable reference applications
+└── examples/                       # [Submodule] 20 runnable reference applications
 ```
 
 ### Dependency Rules (Enforced by `depguard`)

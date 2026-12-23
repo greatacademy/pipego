@@ -22,6 +22,7 @@ PUBLISHABLE_SUBMODULES=(
   "dsp"
   "text"
   "smartturn"
+  "harness/coding"
   "cmd/pipego"
 )
 
