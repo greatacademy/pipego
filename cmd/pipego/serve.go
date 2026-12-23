@@ -250,7 +250,7 @@ func buildTurnController(ctx context.Context, cfg BotConfig) (pipeline.Processor
 		if thresh <= 0 {
 			thresh = 0.5
 		}
-		if stRT, err := smartturn.NewNativeRuntime(); err == nil {
+		if stRT, err := smartturn.NewNativeRuntime(cfg.Home.SmartTurnOptions(true)...); err == nil {
 			cleanups = append(cleanups, func() { _ = stRT.Close() })
 			if stAnalyzer, aErr := stRT.NewAnalyzer(thresh, nil); aErr == nil {
 				cleanups = append(cleanups, func() { _ = stAnalyzer.Close() })
@@ -385,7 +385,7 @@ func assembleAgentPipeline(
 		prevCleanup := cleanup
 		cleanup = func() {
 			prevCleanup()
-			if err := os.MkdirAll(cfg.RecordDir, 0o755); err == nil {
+			if err := os.MkdirAll(cfg.RecordDir, 0o700); err == nil {
 				reportPath := filepath.Join(cfg.RecordDir, sessID+".report.json")
 				if f, ferr := os.Create(reportPath); ferr == nil {
 					_ = reporter.Build().WriteJSON(f)
@@ -510,6 +510,9 @@ func NewServeHandlerWithHealth(cfg BotConfig, health *worker.WorkerHealth) (http
 	})
 	var fileStorage pipeline.FileStorage
 	if strings.TrimSpace(cfg.UploadsDir) != "" {
+		if err := cfg.Home.EnsureDir(cfg.UploadsDir); err != nil {
+			return nil, fmt.Errorf("init uploads dir: %w", err)
+		}
 		st, err := pipeline.NewLocalFileStorage(cfg.UploadsDir, pipeline.DefaultMaxUploadBytes)
 		if err != nil {
 			return nil, fmt.Errorf("init uploads storage: %w", err)
@@ -651,7 +654,7 @@ func runAgentWithConfig(ctx context.Context, cfg BotConfig) error {
 
 func bindBotFlags(cmd *cobra.Command) func(cmd *cobra.Command) (BotConfig, error) {
 	var configPath, addr, mode, realtimeProv, transport, sttProv, llmProv, ttsProv, model, voice, recordDir, uploadsDir string
-	var vadEnabled, smartTurnEnabled, falseInterruption, streamPacer, redactPII bool
+	var vadEnabled, smartTurnEnabled, falseInterruption, streamPacer, recordEnabled, uploadsEnabled, redactPII bool
 	var drainTimeoutSec int
 
 	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to bot YAML, TOML, or JSON configuration file")
@@ -668,13 +671,22 @@ func bindBotFlags(cmd *cobra.Command) func(cmd *cobra.Command) (BotConfig, error
 	cmd.Flags().BoolVar(&smartTurnEnabled, "smartturn", false, "Enable SmartTurn v3.2 semantic end-of-turn detection")
 	cmd.Flags().BoolVar(&falseInterruption, "false-interruption", false, "Enable false-interruption pause/resume and backchannel boundary guard")
 	cmd.Flags().BoolVar(&streamPacer, "stream-pacer", false, "Enable audio-budget TTS SentenceStreamPacer")
-	cmd.Flags().StringVar(&recordDir, "record-dir", "", "Directory to export per-session SessionReport JSON files")
-	cmd.Flags().StringVar(&uploadsDir, "uploads-dir", "", "Directory to persist session-scoped client file uploads (/sessions/{id}/files)")
+	cmd.Flags().BoolVar(&recordEnabled, "record", false, "Export per-session SessionReport JSON files into $PIPEGO_HOME/data/recordings")
+	cmd.Flags().StringVar(&recordDir, "record-dir", "", "Directory to export per-session SessionReport JSON files (or \"auto\" for $PIPEGO_HOME/data/recordings)")
+	cmd.Flags().BoolVar(&uploadsEnabled, "uploads", false, "Persist session-scoped client file uploads into $PIPEGO_HOME/data/uploads")
+	cmd.Flags().StringVar(&uploadsDir, "uploads-dir", "", "Directory to persist session-scoped client file uploads (or \"auto\" for $PIPEGO_HOME/data/uploads)")
 	cmd.Flags().BoolVar(&redactPII, "redact-pii", false, "Redact emails, phone numbers, SSNs, and card numbers in exported SessionReports")
 	cmd.Flags().IntVar(&drainTimeoutSec, "drain-timeout", 0, "Graceful shutdown drain timeout in seconds (default 15)")
 
 	return func(cmd *cobra.Command) (BotConfig, error) {
-		cfg, err := LoadBotConfig(configPath)
+		home, noGlobal, err := resolveCmdHome(cmd)
+		if err != nil {
+			return BotConfig{}, err
+		}
+		cfg, err := LoadBotConfigWithOptions(configPath, LoadConfigOptions{
+			Home:           home,
+			NoGlobalConfig: noGlobal,
+		})
 		if err != nil {
 			return cfg, err
 		}
@@ -706,10 +718,22 @@ func bindBotFlags(cmd *cobra.Command) func(cmd *cobra.Command) (BotConfig, error
 			cfg.Voice = voice
 		}
 		if recordDir != "" {
-			cfg.RecordDir = recordDir
+			cfg.RecordDir = home.ResolveAutoPath(recordDir, home.RecordingsDir)
+		} else if cmd.Flags().Changed("record") {
+			if recordEnabled {
+				cfg.RecordDir = home.RecordingsDir
+			} else {
+				cfg.RecordDir = ""
+			}
 		}
 		if uploadsDir != "" {
-			cfg.UploadsDir = uploadsDir
+			cfg.UploadsDir = home.ResolveAutoPath(uploadsDir, home.UploadsDir)
+		} else if cmd.Flags().Changed("uploads") {
+			if uploadsEnabled {
+				cfg.UploadsDir = home.UploadsDir
+			} else {
+				cfg.UploadsDir = ""
+			}
 		}
 		if cmd.Flags().Changed("vad") {
 			cfg.VADEnabled = vadEnabled

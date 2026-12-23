@@ -14,32 +14,41 @@ import (
 )
 
 // BotConfig defines the layered configuration for `pipego serve` and `pipego run`,
-// loaded in precedence order: Defaults -> Config File (YAML/TOML/JSON) -> PIPEGO_* Env -> CLI Flags.
+// loaded in precedence order:
+// Defaults -> Global $PIPEGO_HOME/config.{yaml,yml,toml,json} -> Project Config File -> PIPEGO_* Env -> CLI Flags.
 type BotConfig struct {
-	Addr               string  `json:"addr" yaml:"addr"`
-	Mode               string  `json:"mode" yaml:"mode"`
-	RealtimeProvider   string  `json:"realtime_provider" yaml:"realtime_provider"`
-	Transport          string  `json:"transport" yaml:"transport"`
-	STT                string  `json:"stt" yaml:"stt"`
-	LLM                string  `json:"llm" yaml:"llm"`
-	TTS                string  `json:"tts" yaml:"tts"`
-	Model              string  `json:"model" yaml:"model"`
-	Voice              string  `json:"voice" yaml:"voice"`
-	SystemPrompt       string  `json:"system_prompt" yaml:"system_prompt"`
-	VADEnabled         bool    `json:"vad_enabled" yaml:"vad_enabled"`
-	VADStopSecs        float64 `json:"vad_stop_secs" yaml:"vad_stop_secs"`
-	SmartTurnEnabled   bool    `json:"smartturn_enabled" yaml:"smartturn_enabled"`
-	SmartTurnThreshold float64 `json:"smartturn_threshold" yaml:"smartturn_threshold"`
-	FalseInterruption  bool    `json:"false_interruption" yaml:"false_interruption"`
-	StreamPacer        bool    `json:"stream_pacer" yaml:"stream_pacer"`
-	RecordDir          string  `json:"record_dir" yaml:"record_dir"`
-	UploadsDir         string  `json:"uploads_dir" yaml:"uploads_dir"`
-	RedactPII          bool    `json:"redact_pii" yaml:"redact_pii"`
-	DrainTimeoutSec    int     `json:"drain_timeout_sec" yaml:"drain_timeout_sec"`
-	WebRTCCodec        string  `json:"webrtc_codec" yaml:"webrtc_codec"`
-	SIPAddr            string  `json:"sip_addr" yaml:"sip_addr"`
-	LocalInputDevice   string  `json:"local_input_device" yaml:"local_input_device"`
-	LocalOutputDevice  string  `json:"local_output_device" yaml:"local_output_device"`
+	Addr               string     `json:"addr" yaml:"addr"`
+	Mode               string     `json:"mode" yaml:"mode"`
+	RealtimeProvider   string     `json:"realtime_provider" yaml:"realtime_provider"`
+	Transport          string     `json:"transport" yaml:"transport"`
+	STT                string     `json:"stt" yaml:"stt"`
+	LLM                string     `json:"llm" yaml:"llm"`
+	TTS                string     `json:"tts" yaml:"tts"`
+	Model              string     `json:"model" yaml:"model"`
+	Voice              string     `json:"voice" yaml:"voice"`
+	SystemPrompt       string     `json:"system_prompt" yaml:"system_prompt"`
+	VADEnabled         bool       `json:"vad_enabled" yaml:"vad_enabled"`
+	VADStopSecs        float64    `json:"vad_stop_secs" yaml:"vad_stop_secs"`
+	SmartTurnEnabled   bool       `json:"smartturn_enabled" yaml:"smartturn_enabled"`
+	SmartTurnThreshold float64    `json:"smartturn_threshold" yaml:"smartturn_threshold"`
+	FalseInterruption  bool       `json:"false_interruption" yaml:"false_interruption"`
+	StreamPacer        bool       `json:"stream_pacer" yaml:"stream_pacer"`
+	RecordDir          string     `json:"record_dir" yaml:"record_dir"`
+	UploadsDir         string     `json:"uploads_dir" yaml:"uploads_dir"`
+	RedactPII          bool       `json:"redact_pii" yaml:"redact_pii"`
+	DrainTimeoutSec    int        `json:"drain_timeout_sec" yaml:"drain_timeout_sec"`
+	WebRTCCodec        string     `json:"webrtc_codec" yaml:"webrtc_codec"`
+	SIPAddr            string     `json:"sip_addr" yaml:"sip_addr"`
+	LocalInputDevice   string     `json:"local_input_device" yaml:"local_input_device"`
+	LocalOutputDevice  string     `json:"local_output_device" yaml:"local_output_device"`
+	Home               PipeGoHome `json:"-" yaml:"-"`
+}
+
+// LoadConfigOptions controls how LoadBotConfigWithOptions resolves global config
+// and "auto" storage directories.
+type LoadConfigOptions struct {
+	Home           PipeGoHome
+	NoGlobalConfig bool
 }
 
 // DefaultBotConfig returns sensible zero-configuration defaults for PipeGo agents.
@@ -61,32 +70,44 @@ func DefaultBotConfig() BotConfig {
 	}
 }
 
-// LoadBotConfig loads a BotConfig from an optional YAML, TOML, or JSON file and overlays
-// PIPEGO_* environment variables on top of file and default settings.
+// LoadBotConfig loads a BotConfig using the resolved PIPEGO_HOME (when available),
+// optional global config, optional project YAML/TOML/JSON file, and PIPEGO_* env vars.
 func LoadBotConfig(path string) (BotConfig, error) {
+	home, _ := ResolveHome("")
+	return LoadBotConfigWithOptions(path, LoadConfigOptions{
+		Home:           home,
+		NoGlobalConfig: envBoolTrue(EnvNoGlobalConfig),
+	})
+}
+
+// LoadBotConfigWithOptions loads a BotConfig in strict precedence order:
+// Defaults -> Global $PIPEGO_HOME/config.* (unless disabled) -> Project config file -> PIPEGO_* env vars.
+// It also resolves "auto" values for RecordDir and UploadsDir against opts.Home without
+// creating any directories on disk.
+func LoadBotConfigWithOptions(path string, opts LoadConfigOptions) (BotConfig, error) {
 	cfg := DefaultBotConfig()
-	if strings.TrimSpace(path) != "" {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return cfg, fmt.Errorf("read bot config %q: %w", path, err)
-		}
-		ext := strings.ToLower(filepath.Ext(path))
-		switch ext {
-		case ".toml":
-			if err := parseTOMLInto(raw, &cfg); err != nil {
-				return cfg, fmt.Errorf("parse toml bot config %q: %w", path, err)
-			}
-		case ".json":
-			if err := json.Unmarshal(raw, &cfg); err != nil {
-				return cfg, fmt.Errorf("parse json bot config %q: %w", path, err)
-			}
-		default:
-			if err := yaml.Unmarshal(raw, &cfg); err != nil {
-				return cfg, fmt.Errorf("parse yaml bot config %q: %w", path, err)
-			}
+	cfg.Home = opts.Home
+
+	if !opts.NoGlobalConfig && !envBoolTrue(EnvNoGlobalConfig) && opts.Home.ConfigFile != "" {
+		if err := loadConfigFileInto(opts.Home.ConfigFile, &cfg); err != nil {
+			return cfg, fmt.Errorf("load global config: %w", err)
 		}
 	}
+
+	if strings.TrimSpace(path) != "" {
+		resolvedPath := strings.TrimSpace(path)
+		if expanded, err := expandTilde(resolvedPath); err == nil {
+			resolvedPath = expanded
+		}
+		if err := loadConfigFileInto(resolvedPath, &cfg); err != nil {
+			return cfg, err
+		}
+	}
+
 	applyEnvOverrides(&cfg)
+	cfg.RecordDir = opts.Home.ResolveAutoPath(cfg.RecordDir, opts.Home.RecordingsDir)
+	cfg.UploadsDir = opts.Home.ResolveAutoPath(cfg.UploadsDir, opts.Home.UploadsDir)
+
 	if cfg.Addr == "" {
 		cfg.Addr = ":7860"
 	}
@@ -103,6 +124,29 @@ func LoadBotConfig(path string) (BotConfig, error) {
 		cfg.DrainTimeoutSec = 15
 	}
 	return cfg, nil
+}
+
+func loadConfigFileInto(path string, cfg *BotConfig) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read bot config %q: %w", path, err)
+	}
+	ext := strings.ToLower(filepath.Ext(path))
+	switch ext {
+	case ".toml":
+		if err := parseTOMLInto(raw, cfg); err != nil {
+			return fmt.Errorf("parse toml bot config %q: %w", path, err)
+		}
+	case ".json":
+		if err := json.Unmarshal(raw, cfg); err != nil {
+			return fmt.Errorf("parse json bot config %q: %w", path, err)
+		}
+	default:
+		if err := yaml.Unmarshal(raw, cfg); err != nil {
+			return fmt.Errorf("parse yaml bot config %q: %w", path, err)
+		}
+	}
+	return nil
 }
 
 func applyEnvOverrides(cfg *BotConfig) {

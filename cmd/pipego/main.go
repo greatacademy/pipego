@@ -19,6 +19,9 @@ func newRootCmd() *cobra.Command {
 		Short: "PipeGo — high-concurrency Go + Rust voice & multimodal AI agent framework",
 	}
 
+	root.PersistentFlags().String("home", "", "Override PipeGo home directory (precedence: --home > PIPEGO_HOME > $XDG_CONFIG_HOME/pipego > ~/.pipego)")
+	root.PersistentFlags().Bool("no-global-config", false, "Ignore global config file in $PIPEGO_HOME (also PIPEGO_NO_GLOBAL_CONFIG=1)")
+
 	root.AddCommand(newInitCmd())
 	root.AddCommand(newRunCmd())
 	root.AddCommand(newServeCmd())
@@ -28,6 +31,23 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newVersionCmd())
 
 	return root
+}
+
+func resolveCmdHome(cmd *cobra.Command) (PipeGoHome, bool, error) {
+	var homeFlag string
+	var noGlobal bool
+	if cmd != nil {
+		pflags := cmd.Root().PersistentFlags()
+		if v, err := pflags.GetString("home"); err == nil {
+			homeFlag = v
+		}
+		if b, err := pflags.GetBool("no-global-config"); err == nil {
+			noGlobal = b
+		}
+	}
+	noGlobal = noGlobal || envBoolTrue(EnvNoGlobalConfig)
+	home, err := ResolveHome(homeFlag)
+	return home, noGlobal, err
 }
 
 func newEchoBotProcessor() pipeline.Processor {

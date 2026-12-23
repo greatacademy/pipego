@@ -39,6 +39,7 @@ func TestCLIVersionAndEvalSmoke(t *testing.T) {
 }
 
 func TestCLIServeAndRemoteEvalEndToEnd(t *testing.T) {
+	t.Setenv(EnvPipeGoHome, t.TempDir())
 	cfg, err := LoadBotConfig("")
 	if err != nil {
 		t.Fatalf("LoadBotConfig: %v", err)
@@ -129,6 +130,7 @@ func TestCLIInitScaffoldsProject(t *testing.T) {
 }
 
 func TestCLIListDoctorVersionAndEvalSuiteJudge(t *testing.T) {
+	t.Setenv(EnvPipeGoHome, t.TempDir())
 	// 1. version --json
 	var out bytes.Buffer
 	cmd := newRootCmd()
@@ -236,6 +238,7 @@ func TestCLIListDoctorVersionAndEvalSuiteJudge(t *testing.T) {
 }
 
 func TestServeHealthGraceAndDrainingReadiness(t *testing.T) {
+	t.Setenv(EnvPipeGoHome, t.TempDir())
 	cfg, err := LoadBotConfig("")
 	if err != nil {
 		t.Fatalf("LoadBotConfig: %v", err)
@@ -271,6 +274,7 @@ func TestServeHealthGraceAndDrainingReadiness(t *testing.T) {
 }
 
 func TestServeStartEndpointWebRTCAndWebSocket(t *testing.T) {
+	t.Setenv(EnvPipeGoHome, t.TempDir())
 	cfg, err := LoadBotConfig("")
 	if err != nil {
 		t.Fatalf("LoadBotConfig: %v", err)

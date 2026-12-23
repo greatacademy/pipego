@@ -58,7 +58,7 @@ func bindEvalRunFlags(cmd *cobra.Command, opts *evalRunOpts) {
 	cmd.Flags().StringVarP(&opts.scenarioFilter, "scenario", "s", "", "Filter scenarios by substring match on name")
 	cmd.Flags().IntVarP(&opts.concurrency, "concurrency", "j", 4, "Maximum concurrent scenarios")
 	cmd.Flags().StringVarP(&opts.outFile, "output", "o", "", "Write JSONL report to file instead of stdout")
-	cmd.Flags().StringVar(&opts.saveReportsDir, "save-reports", "", "Directory to save per-scenario JSON reports for later `pipego eval judge`")
+	cmd.Flags().StringVar(&opts.saveReportsDir, "save-reports", "", "Directory to save per-scenario JSON reports (or \"auto\" for $PIPEGO_HOME/data/evals)")
 	cmd.Flags().StringVar(&opts.format, "format", "jsonl", "Output format: jsonl or table")
 }
 
@@ -126,7 +126,12 @@ func executeEvalRun(cmd *cobra.Command, scenarioFile string, opts evalRunOpts) e
 		return err
 	}
 	if opts.saveReportsDir != "" {
-		if err := saveReportsToDir(opts.saveReportsDir, reports); err != nil {
+		home, _, err := resolveCmdHome(cmd)
+		if err != nil {
+			return err
+		}
+		targetDir := home.ResolveAutoPath(opts.saveReportsDir, home.EvalsDir)
+		if err := saveReportsToDir(targetDir, reports); err != nil {
 			return err
 		}
 	}
@@ -170,7 +175,7 @@ func runScenariosBatch(ctx context.Context, scenarios []eval.Scenario, botURL st
 }
 
 func saveReportsToDir(dir string, reports []*eval.Report) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	for i, r := range reports {

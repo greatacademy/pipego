@@ -11,6 +11,7 @@ import (
 )
 
 func TestTOMLEnvHierarchicalConfigAndWebRTCUI(t *testing.T) {
+	t.Setenv(EnvPipeGoHome, t.TempDir())
 	tomlPath := filepath.Join(t.TempDir(), "bot.toml")
 	tomlContent := `
 # Sample PipeGo TOML config

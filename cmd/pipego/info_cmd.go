@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -211,13 +214,40 @@ type doctorCheck struct {
 	Detail string `json:"detail"`
 }
 
-func runDoctorChecks(ctx context.Context) []doctorCheck {
+func formatHomeDoctorDetail(home PipeGoHome, noGlobal bool) string {
+	var parts []string
+	parts = append(parts, fmt.Sprintf("source=%s", home.Source))
+	parts = append(parts, fmt.Sprintf("exists=%t", home.Exists()))
+	switch {
+	case noGlobal:
+		parts = append(parts, "config=disabled")
+	case home.ConfigFile != "":
+		parts = append(parts, "config="+filepath.Base(home.ConfigFile))
+	default:
+		parts = append(parts, "config=none")
+	}
+	if model := home.DiscoverSmartTurnModel(); model != "" {
+		parts = append(parts, "models="+filepath.Base(model))
+	}
+	if libs := home.DetectedNativeLibs(); len(libs) > 0 {
+		names := slices.Sorted(maps.Keys(libs))
+		parts = append(parts, "native_libs="+strings.Join(names, ","))
+	}
+	return fmt.Sprintf("%s (%s)", home.Root, strings.Join(parts, ", "))
+}
+
+func runDoctorChecks(ctx context.Context, home PipeGoHome, noGlobal bool) []doctorCheck {
 	vi := buildVersionInfo()
 	checks := []doctorCheck{
 		{
 			Name:   "runtime",
 			Status: "ok",
 			Detail: fmt.Sprintf("pipego %s (%s, %s, commit=%s)", vi.Version, vi.GoVersion, vi.OSArch, vi.Commit),
+		},
+		{
+			Name:   "pipego-home",
+			Status: "ok",
+			Detail: formatHomeDoctorDetail(home, noGlobal),
 		},
 	}
 
@@ -239,11 +269,15 @@ func runDoctorChecks(ctx context.Context) []doctorCheck {
 		_ = dspRT.Close(ctx)
 	}
 
-	// Check SmartTurn v3.2 native runtime.
-	if stRT, err := smartturn.NewNativeRuntime(); err != nil {
+	// Check SmartTurn v3.2 native runtime (read-only: never create $PIPEGO_HOME/cache).
+	if stRT, err := smartturn.NewNativeRuntime(home.SmartTurnOptions(false)...); err != nil {
 		checks = append(checks, doctorCheck{Name: "smartturn-v3.2", Status: "warn", Detail: err.Error()})
 	} else {
-		checks = append(checks, doctorCheck{Name: "smartturn-v3.2", Status: "ok", Detail: "loaded " + stRT.LibraryPath()})
+		detail := "pure-Go ONNX fallback"
+		if !stRT.IsPureGoFallback() && stRT.LibraryPath() != "" {
+			detail = "loaded " + stRT.LibraryPath()
+		}
+		checks = append(checks, doctorCheck{Name: "smartturn-v3.2", Status: "ok", Detail: detail})
 		_ = stRT.Close()
 	}
 
@@ -279,9 +313,13 @@ func newDoctorCmd() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "doctor",
-		Short: "Diagnose local PipeGo runtime (Silero VAD WASM, SmartTurn v3.2 ONNX, provider env vars)",
+		Short: "Diagnose local PipeGo runtime (PIPEGO_HOME, Silero VAD WASM, SmartTurn v3.2 ONNX, provider env vars)",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			checks := runDoctorChecks(cmd.Context())
+			home, noGlobal, err := resolveCmdHome(cmd)
+			if err != nil {
+				return err
+			}
+			checks := runDoctorChecks(cmd.Context(), home, noGlobal)
 			if asJSON {
 				enc := json.NewEncoder(cmd.OutOrStdout())
 				enc.SetIndent("", "  ")

@@ -132,7 +132,7 @@ func renderEnvExample(opts initOptions) string {
 	for _, k := range keys {
 		fmt.Fprintf(&b, "%s=\n", k)
 	}
-	b.WriteString("\n# Optional runtime overrides (precedence: Defaults < bot.yaml < PIPEGO_* < CLI flags)\n")
+	b.WriteString("\n# Optional runtime overrides (precedence: Defaults < $PIPEGO_HOME/config.* < bot.yaml < PIPEGO_* < CLI flags)\n")
 	b.WriteString("PIPEGO_ADDR=:7860\n")
 	return b.String()
 }
