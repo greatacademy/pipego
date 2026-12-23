@@ -3,7 +3,7 @@ module github.com/greatacademy/pipego/transports/livekit
 go 1.27.5
 
 require (
-	github.com/greatacademy/pipego v0.1.1
+	github.com/greatacademy/pipego v0.2.0
 	github.com/livekit/protocol v1.56.0
 	github.com/livekit/server-sdk-go/v2 v2.20.1
 	github.com/pion/webrtc/v4 v4.2.30
@@ -83,5 +83,3 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
-
-replace github.com/greatacademy/pipego => ../..

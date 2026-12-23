@@ -4,11 +4,11 @@ go 1.27.5
 
 require (
 	github.com/coder/websocket v1.8.17
-	github.com/greatacademy/pipego v0.1.1
-	github.com/greatacademy/pipego/dsp v0.1.1
-	github.com/greatacademy/pipego/smartturn v0.1.1
-	github.com/greatacademy/pipego/transports/sip v0.1.1
-	github.com/greatacademy/pipego/transports/webrtc v0.1.1
+	github.com/greatacademy/pipego v0.2.0
+	github.com/greatacademy/pipego/dsp v0.2.0
+	github.com/greatacademy/pipego/smartturn v0.2.0
+	github.com/greatacademy/pipego/transports/sip v0.2.0
+	github.com/greatacademy/pipego/transports/webrtc v0.2.0
 )
 
 require (
