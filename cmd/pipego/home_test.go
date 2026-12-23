@@ -93,9 +93,10 @@ func TestReadOnlyCommandsDoNotCreateHomeDir(t *testing.T) {
 		{"version", "--json"},
 		{"list"},
 		{"list", "llm", "--json"},
-		{"doctor"},
-		{"doctor", "--json"},
+		{"list", "harness", "--json"},
 		{"eval", "smoke"},
+		{"agent", "sessions"},
+		{"agent", "sessions", "--json"},
 	}
 
 	for _, args := range commands {
@@ -341,15 +342,25 @@ func TestModelAndNativeLibAutoDiscoveryAndDoctorJSON(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &checks); err != nil {
 		t.Fatalf("unmarshal doctor json: %v\nraw: %s", err, out.String())
 	}
-	var homeCheck *doctorCheck
+	var homeCheck, agentCheck, smartTurnCheck *doctorCheck
 	for i := range checks {
-		if checks[i].Name == "pipego-home" {
+		switch checks[i].Name {
+		case "pipego-home":
 			homeCheck = &checks[i]
-			break
+		case "agent-harness":
+			agentCheck = &checks[i]
+		case "smartturn-v3.2":
+			smartTurnCheck = &checks[i]
 		}
 	}
 	if homeCheck == nil {
 		t.Fatalf("missing pipego-home check in doctor output: %+v", checks)
+	}
+	if agentCheck == nil || !strings.Contains(agentCheck.Detail, filepath.Join(homeRoot, "agent")) {
+		t.Fatalf("unexpected agent-harness check in doctor output: %+v", agentCheck)
+	}
+	if smartTurnCheck != nil && strings.Contains(smartTurnCheck.Detail, "loaded ") && !strings.Contains(smartTurnCheck.Detail, homeRoot) {
+		t.Fatalf("expected doctor SmartTurn cache under PIPEGO_HOME %q, got %q", homeRoot, smartTurnCheck.Detail)
 	}
 	for _, wantSub := range []string{
 		homeRoot,

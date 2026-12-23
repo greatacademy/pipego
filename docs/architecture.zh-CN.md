@@ -156,12 +156,12 @@ pipego/
 * `classifiers/` 提供声学特征（`VoiceClassifier`）、语义语气（`ToneClassifier`）、`LLMClassifier` 及 7 种外部决策端点；`expressive/` 在 `PerceptionStore` 中维护实时副语言感知状态，并通过 `ToneTaggerProcessor` 执行带轮次冷却的表现力标签注入与安全过滤。
 * `turns/` 协同 `VADController`（支持 IVR 导航期间通过 `VADParamsUpdateFrame` 动态调整静音窗口）、SmartTurn v3.2、`EagerUserTurnStopStrategy` + 带内 `SpeculationGate` 推测缓冲、`LLMTurnCompletionStopStrategy`、`WakePhraseStartStrategy` 与 `EmptyUserTurnProcessor`。
 
-### 5.3 CLI 主目录（`$PIPEGO_HOME`）与分层配置
+### 5.3 CLI 主目录（`$PIPEGO_HOME`）、嵌入式 Agent Harness 与分层配置
 * 主目录机制严格限定于 `cmd/pipego`（核心库包绝不隐式读取全局主目录），解析优先级为：`--home <path>` > `PIPEGO_HOME` > `$XDG_CONFIG_HOME/pipego` > `~/.pipego`。
-* `$PIPEGO_HOME` 下所有目录均采用**按需懒创建**（`0700` 权限），仅在写入缓存或显式开启持久化数据时创建；只读命令（`version`、`list`、`doctor`、`eval smoke`）绝不创建目录。
+* `$PIPEGO_HOME` 下目录均采用**按需懒创建**（`0700` 权限）；只读命令（`version`、`list`、`eval smoke`、`agent sessions`）绝不创建目录，`pipego doctor` 则会将解包的 SmartTurn 原生缓存写入 `$PIPEGO_HOME/cache/native` 而非系统级缓存目录。
 * 五桶目录布局：
   * `config.{yaml,yml,toml,json}` — 全局非密钥默认 `BotConfig`，分层合并优先级为：`内置默认 < 全局配置 < 项目配置（--config） < PIPEGO_* 环境变量 < CLI 参数`（可通过 `--no-global-config` 或 `PIPEGO_NO_GLOBAL_CONFIG=1` 跳过全局配置）。
   * `models/` 与 `models/lib/` — 自动发现本地 ONNX 权重（`smart-turn-v3.2-cpu.onnx`）及可选原生动态库（`libpipego_smartturn`、`libpipego_moq`、`libpipego_daily`、`libdaily_core`），并由 `pipego doctor` 输出诊断状态。
   * `cache/` — 可安全重建的运行时缓存（如解包的 SmartTurn 原生库）。
   * `data/{recordings,uploads,evals}/` — 默认关闭的隐私安全持久化目录，仅在显式开启 `--record` / `record_dir: auto`、`--uploads` / `uploads_dir: auto` 或 `pipego eval run --save-reports auto` 时启用。
-  * `agent/sessions/` — 与 `harness/pig/embed.AppHomeConfig` 对齐的 Agent 会话预留布局。
+  * `agent/` 与 `agent/sessions/` — 与 `harness/pig/embed.AppHomeConfig` 完全对齐的嵌入式 PiG 目录（`auth.json`、`models.json`、`sessions/`）。可通过 `pipego serve --harness pig-embed`（或 `pig-rpc`）以 `inline`（模式 A）或 `worker`（模式 B）运行语音编码 Agent，并通过 `pipego agent login|logout|auth|sessions|pig` 管理凭证、会话或直接透传完整 PiG CLI。

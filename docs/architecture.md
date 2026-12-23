@@ -156,12 +156,12 @@ pipego/
 * `classifiers/` provides acoustic (`VoiceClassifier`), lexical (`ToneClassifier`), `LLMClassifier`, and 7 external decision endpoints; `expressive/` maintains live paralinguistic state in `PerceptionStore` and enforces cooldown-governed expressive voice markup via `ToneTaggerProcessor`.
 * `turns/` coordinates `VADController` (including dynamic `VADParamsUpdateFrame` updates during IVR navigation), SmartTurn v3.2, `EagerUserTurnStopStrategy` + in-band `SpeculationGate` buffering, `LLMTurnCompletionStopStrategy`, `WakePhraseStartStrategy`, and `EmptyUserTurnProcessor`.
 
-### 5.3 CLI Home Directory (`$PIPEGO_HOME`) & Layered Configuration
+### 5.3 CLI Home Directory (`$PIPEGO_HOME`), Embedded Agent Harness & Layered Configuration
 * Scoped strictly to `cmd/pipego` (core library packages never depend on implicit global home state), the CLI resolves its home directory in order: `--home <path>` > `PIPEGO_HOME` > `$XDG_CONFIG_HOME/pipego` > `~/.pipego`.
-* Directories under `$PIPEGO_HOME` are created **lazily** with `0700` permissions only when writing cache or opt-in data; read-only commands (`version`, `list`, `doctor`, `eval smoke`) never create directories on disk.
+* Directories under `$PIPEGO_HOME` are created **lazily** with `0700` permissions when writing cache or opt-in data; read-only commands (`version`, `list`, `eval smoke`, `agent sessions`) never create directories on disk, and `pipego doctor` stores any extracted SmartTurn native cache under `$PIPEGO_HOME/cache/native`.
 * Five-bucket layout:
   * `config.{yaml,yml,toml,json}` — global non-secret default `BotConfig`, layered as `Defaults < Global Config < Project Config (--config) < PIPEGO_* Env < CLI Flags` (skippable via `--no-global-config` or `PIPEGO_NO_GLOBAL_CONFIG=1`).
   * `models/` & `models/lib/` — auto-discovered ONNX weights (`smart-turn-v3.2-cpu.onnx`) and optional native shared libraries (`libpipego_smartturn`, `libpipego_moq`, `libpipego_daily`, `libdaily_core`), inspected by `pipego doctor`.
   * `cache/` — rebuildable runtime cache (e.g. extracted SmartTurn native libraries).
   * `data/{recordings,uploads,evals}/` — privacy-by-default opt-in storage enabled explicitly via `--record` / `record_dir: auto`, `--uploads` / `uploads_dir: auto`, or `pipego eval run --save-reports auto`.
-  * `agent/sessions/` — reserved layout aligned with `harness/pig/embed.AppHomeConfig`.
+  * `agent/` & `agent/sessions/` — isolated PiG embedded agent directory (`auth.json`, `models.json`, `sessions/`) aligned with `harness/pig/embed.AppHomeConfig`. Run `pipego serve --harness pig-embed` (or `pig-rpc`) in `inline` (Mode A) or `worker` (Mode B) mode, and manage credentials/sessions or invoke full PiG CLI via `pipego agent login|logout|auth|sessions|pig`.

@@ -21,6 +21,7 @@ import (
 	"github.com/greatacademy/pipego/dsp"
 	"github.com/greatacademy/pipego/eval"
 	"github.com/greatacademy/pipego/frames"
+	"github.com/greatacademy/pipego/harness"
 	"github.com/greatacademy/pipego/llm"
 	"github.com/greatacademy/pipego/pipeline"
 	"github.com/greatacademy/pipego/providers/anthropic"
@@ -307,10 +308,19 @@ func assembleAgentPipeline(
 	inputProc pipeline.Processor,
 	outputProc pipeline.Processor,
 	playedSrc llm.PlayedDurationSource,
+	harnessBackend harness.Backend,
 ) (*pipeline.Pipeline, func(), error) {
 	turnProc, cleanupTurn, err := buildTurnController(ctx, cfg)
 	if err != nil {
 		return nil, func() {}, err
+	}
+
+	var cleanups []func()
+	cleanups = append(cleanups, cleanupTurn)
+	runCleanups := func() {
+		for i := len(cleanups) - 1; i >= 0; i-- {
+			cleanups[i]()
+		}
 	}
 
 	rtviProc := rtvi.NewProcessor(nil)
@@ -326,10 +336,106 @@ func assembleAgentPipeline(
 	procs = append(procs, rtviProc)
 
 	lctx := llm.NewContext(llm.Message{Role: llm.RoleSystem, Content: cfg.SystemPrompt})
-	if strings.EqualFold(strings.TrimSpace(cfg.Mode), "realtime") {
+	var p *pipeline.Pipeline
+
+	if harnessBackend != nil {
+		sess, hErr := openHarnessSession(ctx, harnessBackend, cfg)
+		if hErr != nil {
+			runCleanups()
+			return nil, func() {}, fmt.Errorf("open harness session: %w", hErr)
+		}
+		cleanups = append(cleanups, func() { _ = sess.Close() })
+		attachHarnessRTVIBridge(rtviProc, sess)
+
+		if sttProc, sErr := buildSTT(cfg); sErr == nil && sttProc != nil {
+			procs = append(procs, sttProc)
+		}
+
+		if strings.EqualFold(strings.TrimSpace(cfg.HarnessMode), "worker") {
+			bgWorker := harness.NewWorker(sess, harness.WorkerConfig{
+				Name:               "coding-harness",
+				CloseSessionOnStop: true,
+			})
+			fgCaller := worker.NewBaseWorker("voice-frontend")
+			harness.RegisterDelegationTools(lctx, fgCaller, "coding-harness", harness.DelegationOptions{
+				Async: true,
+				OnUpdate: func(u harness.TaskUpdate) {
+					if p != nil {
+						msg := harness.ServerMessage(harness.MsgAgentTaskStatus, u)
+						_ = p.QueueFrame(context.Background(), frames.NewTransportMessageUrgentFrame(msg), pipeline.Downstream)
+					}
+				},
+				OnComplete: func(res harness.TaskResult, err error) {
+					if p == nil {
+						return
+					}
+					summary := res.Reply
+					if err != nil {
+						summary = "Background task failed: " + err.Error()
+					}
+					if summary != "" {
+						_ = p.QueueFrame(context.Background(), frames.NewTTSSpeakFrame(summary), pipeline.Downstream)
+					}
+				},
+			})
+
+			runner := worker.NewRunner(worker.WithAutoEnd(false))
+			runner.AddWorkers(fgCaller, bgWorker)
+			runCtx, runCancel := context.WithCancel(ctx)
+			runnerDone := make(chan struct{})
+			go func() {
+				defer close(runnerDone)
+				_ = runner.Run(runCtx)
+			}()
+			cleanups = append(cleanups, func() {
+				runCancel()
+				<-runnerDone
+			})
+
+			llmProc, lErr := buildLLM(cfg)
+			if lErr != nil {
+				runCleanups()
+				return nil, func() {}, lErr
+			}
+			if strings.ToLower(strings.TrimSpace(cfg.LLM)) != "echo" {
+				userAgg := llm.NewUserAggregator(lctx)
+				var asstOpts []llm.AssistantAggregatorOption
+				if playedSrc != nil {
+					asstOpts = append(asstOpts, llm.WithPlayedDurationSource(playedSrc))
+				}
+				asstAgg := llm.NewAssistantAggregator(lctx, asstOpts...)
+				procs = append(procs, userAgg, llmProc, asstAgg)
+			} else {
+				procs = append(procs, llmProc)
+			}
+		} else {
+			policy, pErr := parseHarnessInterruptPolicy(cfg.HarnessInterruptPolicy)
+			if pErr != nil {
+				runCleanups()
+				return nil, func() {}, pErr
+			}
+			procs = append(procs, harness.NewProcessor(sess, harness.ProcessorConfig{
+				InterruptPolicy:    policy,
+				CloseSessionOnStop: true,
+			}))
+		}
+
+		if ttsProc, tErr := buildTTS(cfg); tErr == nil && ttsProc != nil {
+			if cfg.StreamPacer {
+				var remFn func() time.Duration
+				if ot, ok := outputProc.(*pipeline.BaseOutputTransport); ok {
+					remFn = ot.RemainingAudioDuration
+				}
+				procs = append(procs, llm.NewSentenceStreamPacer(llm.StreamPacerConfig{
+					RemainingAudio: remFn,
+				}))
+			}
+			procs = append(procs, ttsProc)
+		}
+	} else if strings.EqualFold(strings.TrimSpace(cfg.Mode), "realtime") {
 		rtProc, rErr := buildRealtime(cfg, lctx)
 		if rErr != nil {
-			cleanupTurn()
+			runCleanups()
 			return nil, func() {}, rErr
 		}
 		procs = append(procs, rtProc)
@@ -339,7 +445,7 @@ func assembleAgentPipeline(
 		}
 		llmProc, lErr := buildLLM(cfg)
 		if lErr != nil {
-			cleanupTurn()
+			runCleanups()
 			return nil, func() {}, lErr
 		}
 		if strings.ToLower(strings.TrimSpace(cfg.LLM)) != "echo" {
@@ -368,23 +474,20 @@ func assembleAgentPipeline(
 	}
 	procs = append(procs, outputProc)
 
-	p := pipeline.New(procs...)
+	p = pipeline.New(procs...)
 	observers := []pipeline.Observer{
 		rtvi.NewObserver(func(m rtvi.Message) {
 			_ = p.QueueFrame(ctx, frames.NewTransportMessageUrgentFrame(m), pipeline.Downstream)
 		}),
 	}
 
-	cleanup := cleanupTurn
 	if strings.TrimSpace(cfg.RecordDir) != "" {
 		sessID := fmt.Sprintf("session-%d-%d", time.Now().UTC().Unix(), sessionSeq.Add(1))
 		recOpts := eval.DefaultRecordingOptions()
 		recOpts.Redaction = cfg.RedactPII
 		reporter := eval.NewSessionReportBuilder(sessID, recOpts)
 		observers = append(observers, reporter)
-		prevCleanup := cleanup
-		cleanup = func() {
-			prevCleanup()
+		cleanups = append(cleanups, func() {
 			if err := os.MkdirAll(cfg.RecordDir, 0o700); err == nil {
 				reportPath := filepath.Join(cfg.RecordDir, sessID+".report.json")
 				if f, ferr := os.Create(reportPath); ferr == nil {
@@ -392,11 +495,11 @@ func assembleAgentPipeline(
 					_ = f.Close()
 				}
 			}
-		}
+		})
 	}
 
 	p.SetObservers(observers)
-	return p, cleanup, nil
+	return p, runCleanups, nil
 }
 
 func resolveWebRTCCodec(name string) audio.AudioCodec {
@@ -424,13 +527,36 @@ func NewServeHandler(cfg BotConfig) (http.Handler, error) {
 // WorkerHealth tracker for Kubernetes liveness (/healthz with reconnect grace)
 // and readiness (/readyz with load-threshold and draining gates).
 func NewServeHandlerWithHealth(cfg BotConfig, health *worker.WorkerHealth) (http.Handler, error) {
+	return newServeHandler(cfg, health, nil)
+}
+
+func newServeHandler(cfg BotConfig, health *worker.WorkerHealth, harnessBackend harness.Backend) (http.Handler, error) {
 	if health == nil {
 		health = worker.NewWorkerHealth(worker.DefaultHealthGracePeriod, 0.85)
 	}
 	if _, err := buildSerializer(cfg.Transport); err != nil {
 		return nil, err
 	}
-	if strings.EqualFold(strings.TrimSpace(cfg.Mode), "realtime") {
+	if harnessBackend == nil {
+		b, _, err := buildHarnessBackend(cfg)
+		if err != nil {
+			return nil, err
+		}
+		harnessBackend = b
+	}
+	if harnessBackend != nil {
+		if _, err := buildSTT(cfg); err != nil {
+			return nil, err
+		}
+		if strings.EqualFold(strings.TrimSpace(cfg.HarnessMode), "worker") {
+			if _, err := buildLLM(cfg); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := buildTTS(cfg); err != nil {
+			return nil, err
+		}
+	} else if strings.EqualFold(strings.TrimSpace(cfg.Mode), "realtime") {
 		if _, err := buildRealtime(cfg, llm.NewContext()); err != nil {
 			return nil, err
 		}
@@ -460,6 +586,8 @@ func NewServeHandlerWithHealth(cfg BotConfig, health *worker.WorkerHealth) (http
 			"status":             status,
 			"version":            buildVersionInfo().Version,
 			"mode":               cfg.Mode,
+			"harness":            cfg.Harness,
+			"harness_mode":       cfg.HarnessMode,
 			"draining":           health.IsDraining(),
 			"load":               health.Load(),
 			"transport":          cfg.Transport,
@@ -491,7 +619,7 @@ func NewServeHandlerWithHealth(cfg BotConfig, health *worker.WorkerHealth) (http
 	webrtcHandler := webrtctransport.NewRequestHandler(webrtctransport.Config{
 		Codec: resolveWebRTCCodec(cfg.WebRTCCodec),
 	}, func(sessCtx context.Context, pcID string, tr *webrtctransport.Transport) {
-		p, cleanup, err := assembleAgentPipeline(sessCtx, cfg, tr.Input(), tr.Output(), tr.Output())
+		p, cleanup, err := assembleAgentPipeline(sessCtx, cfg, tr.Input(), tr.Output(), tr.Output(), harnessBackend)
 		if err != nil {
 			slog.Error("assemble webrtc pipeline failed", "pc_id", pcID, "error", err)
 			return
@@ -535,7 +663,7 @@ func NewServeHandlerWithHealth(cfg BotConfig, health *worker.WorkerHealth) (http
 		}
 		defer func() { _ = tr.Close(1000, "session ended") }()
 
-		p, cleanup, err := assembleAgentPipeline(r.Context(), cfg, tr.Input(), tr.Output(), nil)
+		p, cleanup, err := assembleAgentPipeline(r.Context(), cfg, tr.Input(), tr.Output(), nil, harnessBackend)
 		if err != nil {
 			slog.Error("assemble websocket pipeline failed", "error", err)
 			return
@@ -559,6 +687,12 @@ func NewServeHandlerWithHealth(cfg BotConfig, health *worker.WorkerHealth) (http
 }
 
 func runAgentWithConfig(ctx context.Context, cfg BotConfig) error {
+	harnessBackend, closeHarness, err := buildHarnessBackend(cfg)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = closeHarness() }()
+
 	mode := strings.ToLower(strings.TrimSpace(cfg.Transport))
 	switch mode {
 	case "local":
@@ -572,7 +706,7 @@ func runAgentWithConfig(ctx context.Context, cfg BotConfig) error {
 			return err
 		}
 		defer func() { _ = sess.Close() }()
-		p, cleanup, err := assembleAgentPipeline(ctx, cfg, sess.Transport.Input(), sess.Transport.Output(), nil)
+		p, cleanup, err := assembleAgentPipeline(ctx, cfg, sess.Transport.Input(), sess.Transport.Output(), nil, harnessBackend)
 		if err != nil {
 			return err
 		}
@@ -595,7 +729,7 @@ func runAgentWithConfig(ctx context.Context, cfg BotConfig) error {
 			return err
 		}
 		defer func() { _ = tr.Close() }()
-		p, cleanup, err := assembleAgentPipeline(ctx, cfg, tr.Input(), tr.Output(), tr.Output())
+		p, cleanup, err := assembleAgentPipeline(ctx, cfg, tr.Input(), tr.Output(), tr.Output(), harnessBackend)
 		if err != nil {
 			return err
 		}
@@ -613,7 +747,7 @@ func runAgentWithConfig(ctx context.Context, cfg BotConfig) error {
 
 	default:
 		health := worker.NewWorkerHealth(worker.DefaultHealthGracePeriod, 0.85)
-		handler, err := NewServeHandlerWithHealth(cfg, health)
+		handler, err := newServeHandler(cfg, health, harnessBackend)
 		if err != nil {
 			return err
 		}
@@ -636,6 +770,8 @@ func runAgentWithConfig(ctx context.Context, cfg BotConfig) error {
 		slog.Info("starting pipego server",
 			"addr", cfg.Addr,
 			"mode", cfg.Mode,
+			"harness", cfg.Harness,
+			"harness_mode", cfg.HarnessMode,
 			"transport", cfg.Transport,
 			"stt", cfg.STT,
 			"llm", cfg.LLM,
@@ -654,7 +790,9 @@ func runAgentWithConfig(ctx context.Context, cfg BotConfig) error {
 
 func bindBotFlags(cmd *cobra.Command) func(cmd *cobra.Command) (BotConfig, error) {
 	var configPath, addr, mode, realtimeProv, transport, sttProv, llmProv, ttsProv, model, voice, recordDir, uploadsDir string
+	var harnessKind, harnessMode, harnessWorkDir, harnessInterrupt, harnessRPCSocket, harnessRPCCommand, harnessThinking string
 	var vadEnabled, smartTurnEnabled, falseInterruption, streamPacer, recordEnabled, uploadsEnabled, redactPII bool
+	var harnessInheritPiGHome, harnessNoSession bool
 	var drainTimeoutSec int
 
 	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to bot YAML, TOML, or JSON configuration file")
@@ -665,8 +803,17 @@ func bindBotFlags(cmd *cobra.Command) func(cmd *cobra.Command) (BotConfig, error
 	cmd.Flags().StringVar(&sttProv, "stt", "", "STT provider (run `pipego list stt` for all supported options)")
 	cmd.Flags().StringVar(&llmProv, "llm", "", "LLM provider (run `pipego list llm` for all supported options)")
 	cmd.Flags().StringVar(&ttsProv, "tts", "", "TTS provider (run `pipego list tts` for all supported options)")
-	cmd.Flags().StringVar(&model, "model", "", "Override LLM or Realtime model ID")
+	cmd.Flags().StringVar(&model, "model", "", "Override LLM, Realtime, or Harness provider/model spec")
 	cmd.Flags().StringVar(&voice, "voice", "", "Override TTS or Realtime voice ID")
+	cmd.Flags().StringVar(&harnessKind, "harness", "", "Agent harness backend: none, pig-embed (in-process), or pig-rpc (subprocess/socket)")
+	cmd.Flags().StringVar(&harnessMode, "harness-mode", "", "Harness orchestration mode: inline (Mode A) or worker (Mode B)")
+	cmd.Flags().StringVar(&harnessWorkDir, "harness-work-dir", "", "Working directory for the coding agent harness")
+	cmd.Flags().StringVar(&harnessInterrupt, "harness-interrupt", "", "Barge-in interruption policy for inline harness: steer, abort, or follow_up")
+	cmd.Flags().BoolVar(&harnessInheritPiGHome, "harness-inherit-pig-home", false, "Use ~/.pig ($PIG_HOME) instead of $PIPEGO_HOME/agent for pig-embed")
+	cmd.Flags().StringVar(&harnessRPCSocket, "harness-rpc-socket", "", "Unix socket path for `pig --mode rpc --listen` daemon (pig-rpc)")
+	cmd.Flags().StringVar(&harnessRPCCommand, "harness-rpc-command", "", "Harness executable for stdio RPC mode (default pig)")
+	cmd.Flags().BoolVar(&harnessNoSession, "harness-no-session", false, "Run harness sessions ephemerally without persisting JSONL history")
+	cmd.Flags().StringVar(&harnessThinking, "harness-thinking", "", "Reasoning thinking level passed to the harness (off, low, medium, high)")
 	cmd.Flags().BoolVar(&vadEnabled, "vad", false, "Enable Silero VAD + TurnController")
 	cmd.Flags().BoolVar(&smartTurnEnabled, "smartturn", false, "Enable SmartTurn v3.2 semantic end-of-turn detection")
 	cmd.Flags().BoolVar(&falseInterruption, "false-interruption", false, "Enable false-interruption pause/resume and backchannel boundary guard")
@@ -716,6 +863,33 @@ func bindBotFlags(cmd *cobra.Command) func(cmd *cobra.Command) (BotConfig, error
 		}
 		if voice != "" {
 			cfg.Voice = voice
+		}
+		if harnessKind != "" {
+			cfg.Harness = harnessKind
+		}
+		if harnessMode != "" {
+			cfg.HarnessMode = harnessMode
+		}
+		if harnessWorkDir != "" {
+			cfg.HarnessWorkDir = harnessWorkDir
+		}
+		if harnessInterrupt != "" {
+			cfg.HarnessInterruptPolicy = harnessInterrupt
+		}
+		if cmd.Flags().Changed("harness-inherit-pig-home") {
+			cfg.HarnessInheritPiGHome = harnessInheritPiGHome
+		}
+		if harnessRPCSocket != "" {
+			cfg.HarnessRPCSocket = harnessRPCSocket
+		}
+		if harnessRPCCommand != "" {
+			cfg.HarnessRPCCommand = harnessRPCCommand
+		}
+		if cmd.Flags().Changed("harness-no-session") {
+			cfg.HarnessNoSession = harnessNoSession
+		}
+		if harnessThinking != "" {
+			cfg.HarnessThinkingLevel = harnessThinking
 		}
 		if recordDir != "" {
 			cfg.RecordDir = home.ResolveAutoPath(recordDir, home.RecordingsDir)

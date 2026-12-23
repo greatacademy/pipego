@@ -6,11 +6,27 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/greatacademy/pipego/smartturn"
 )
+
+func TestMain(m *testing.M) {
+	var cleanupDir string
+	if os.Getenv(smartturn.EnvCacheDir) == "" {
+		if dir, err := os.MkdirTemp("", "pipego-smartturn-test-*"); err == nil {
+			_ = os.Setenv(smartturn.EnvCacheDir, dir)
+			cleanupDir = dir
+		}
+	}
+	code := m.Run()
+	if cleanupDir != "" {
+		_ = os.RemoveAll(cleanupDir)
+	}
+	os.Exit(code)
+}
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 

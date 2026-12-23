@@ -14,6 +14,21 @@ import (
 	"github.com/greatacademy/pipego/worker"
 )
 
+func TestMain(m *testing.M) {
+	var cleanupDir string
+	if os.Getenv(EnvPipeGoHome) == "" {
+		if dir, err := os.MkdirTemp("", "pipego-cli-test-*"); err == nil {
+			_ = os.Setenv(EnvPipeGoHome, dir)
+			cleanupDir = dir
+		}
+	}
+	code := m.Run()
+	if cleanupDir != "" {
+		_ = os.RemoveAll(cleanupDir)
+	}
+	os.Exit(code)
+}
+
 func TestCLIVersionAndEvalSmoke(t *testing.T) {
 	var out bytes.Buffer
 	cmd := newRootCmd()

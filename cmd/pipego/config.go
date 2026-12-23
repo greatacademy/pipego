@@ -17,31 +17,40 @@ import (
 // loaded in precedence order:
 // Defaults -> Global $PIPEGO_HOME/config.{yaml,yml,toml,json} -> Project Config File -> PIPEGO_* Env -> CLI Flags.
 type BotConfig struct {
-	Addr               string     `json:"addr" yaml:"addr"`
-	Mode               string     `json:"mode" yaml:"mode"`
-	RealtimeProvider   string     `json:"realtime_provider" yaml:"realtime_provider"`
-	Transport          string     `json:"transport" yaml:"transport"`
-	STT                string     `json:"stt" yaml:"stt"`
-	LLM                string     `json:"llm" yaml:"llm"`
-	TTS                string     `json:"tts" yaml:"tts"`
-	Model              string     `json:"model" yaml:"model"`
-	Voice              string     `json:"voice" yaml:"voice"`
-	SystemPrompt       string     `json:"system_prompt" yaml:"system_prompt"`
-	VADEnabled         bool       `json:"vad_enabled" yaml:"vad_enabled"`
-	VADStopSecs        float64    `json:"vad_stop_secs" yaml:"vad_stop_secs"`
-	SmartTurnEnabled   bool       `json:"smartturn_enabled" yaml:"smartturn_enabled"`
-	SmartTurnThreshold float64    `json:"smartturn_threshold" yaml:"smartturn_threshold"`
-	FalseInterruption  bool       `json:"false_interruption" yaml:"false_interruption"`
-	StreamPacer        bool       `json:"stream_pacer" yaml:"stream_pacer"`
-	RecordDir          string     `json:"record_dir" yaml:"record_dir"`
-	UploadsDir         string     `json:"uploads_dir" yaml:"uploads_dir"`
-	RedactPII          bool       `json:"redact_pii" yaml:"redact_pii"`
-	DrainTimeoutSec    int        `json:"drain_timeout_sec" yaml:"drain_timeout_sec"`
-	WebRTCCodec        string     `json:"webrtc_codec" yaml:"webrtc_codec"`
-	SIPAddr            string     `json:"sip_addr" yaml:"sip_addr"`
-	LocalInputDevice   string     `json:"local_input_device" yaml:"local_input_device"`
-	LocalOutputDevice  string     `json:"local_output_device" yaml:"local_output_device"`
-	Home               PipeGoHome `json:"-" yaml:"-"`
+	Addr                   string     `json:"addr" yaml:"addr"`
+	Mode                   string     `json:"mode" yaml:"mode"`
+	RealtimeProvider       string     `json:"realtime_provider" yaml:"realtime_provider"`
+	Transport              string     `json:"transport" yaml:"transport"`
+	STT                    string     `json:"stt" yaml:"stt"`
+	LLM                    string     `json:"llm" yaml:"llm"`
+	TTS                    string     `json:"tts" yaml:"tts"`
+	Model                  string     `json:"model" yaml:"model"`
+	Voice                  string     `json:"voice" yaml:"voice"`
+	SystemPrompt           string     `json:"system_prompt" yaml:"system_prompt"`
+	VADEnabled             bool       `json:"vad_enabled" yaml:"vad_enabled"`
+	VADStopSecs            float64    `json:"vad_stop_secs" yaml:"vad_stop_secs"`
+	SmartTurnEnabled       bool       `json:"smartturn_enabled" yaml:"smartturn_enabled"`
+	SmartTurnThreshold     float64    `json:"smartturn_threshold" yaml:"smartturn_threshold"`
+	FalseInterruption      bool       `json:"false_interruption" yaml:"false_interruption"`
+	StreamPacer            bool       `json:"stream_pacer" yaml:"stream_pacer"`
+	RecordDir              string     `json:"record_dir" yaml:"record_dir"`
+	UploadsDir             string     `json:"uploads_dir" yaml:"uploads_dir"`
+	RedactPII              bool       `json:"redact_pii" yaml:"redact_pii"`
+	DrainTimeoutSec        int        `json:"drain_timeout_sec" yaml:"drain_timeout_sec"`
+	WebRTCCodec            string     `json:"webrtc_codec" yaml:"webrtc_codec"`
+	SIPAddr                string     `json:"sip_addr" yaml:"sip_addr"`
+	LocalInputDevice       string     `json:"local_input_device" yaml:"local_input_device"`
+	LocalOutputDevice      string     `json:"local_output_device" yaml:"local_output_device"`
+	Harness                string     `json:"harness" yaml:"harness"`
+	HarnessMode            string     `json:"harness_mode" yaml:"harness_mode"`
+	HarnessWorkDir         string     `json:"harness_work_dir" yaml:"harness_work_dir"`
+	HarnessInterruptPolicy string     `json:"harness_interrupt" yaml:"harness_interrupt"`
+	HarnessInheritPiGHome  bool       `json:"harness_inherit_pig_home" yaml:"harness_inherit_pig_home"`
+	HarnessRPCSocket       string     `json:"harness_rpc_socket" yaml:"harness_rpc_socket"`
+	HarnessRPCCommand      string     `json:"harness_rpc_command" yaml:"harness_rpc_command"`
+	HarnessNoSession       bool       `json:"harness_no_session" yaml:"harness_no_session"`
+	HarnessThinkingLevel   string     `json:"harness_thinking_level" yaml:"harness_thinking_level"`
+	Home                   PipeGoHome `json:"-" yaml:"-"`
 }
 
 // LoadConfigOptions controls how LoadBotConfigWithOptions resolves global config
@@ -54,19 +63,23 @@ type LoadConfigOptions struct {
 // DefaultBotConfig returns sensible zero-configuration defaults for PipeGo agents.
 func DefaultBotConfig() BotConfig {
 	return BotConfig{
-		Addr:               ":7860",
-		Mode:               "cascade",
-		RealtimeProvider:   "openai",
-		Transport:          "websocket",
-		STT:                "none",
-		LLM:                "echo",
-		TTS:                "none",
-		SystemPrompt:       "You are a helpful, concise voice assistant.",
-		VADStopSecs:        0.8,
-		SmartTurnThreshold: 0.5,
-		DrainTimeoutSec:    15,
-		WebRTCCodec:        "opus",
-		SIPAddr:            "127.0.0.1:5060",
+		Addr:                   ":7860",
+		Mode:                   "cascade",
+		RealtimeProvider:       "openai",
+		Transport:              "websocket",
+		STT:                    "none",
+		LLM:                    "echo",
+		TTS:                    "none",
+		SystemPrompt:           "You are a helpful, concise voice assistant.",
+		VADStopSecs:            0.8,
+		SmartTurnThreshold:     0.5,
+		DrainTimeoutSec:        15,
+		WebRTCCodec:            "opus",
+		SIPAddr:                "127.0.0.1:5060",
+		Harness:                "none",
+		HarnessMode:            "inline",
+		HarnessInterruptPolicy: "steer",
+		HarnessRPCCommand:      "pig",
 	}
 }
 
@@ -122,6 +135,18 @@ func LoadBotConfigWithOptions(path string, opts LoadConfigOptions) (BotConfig, e
 	}
 	if cfg.DrainTimeoutSec <= 0 {
 		cfg.DrainTimeoutSec = 15
+	}
+	if cfg.Harness == "" {
+		cfg.Harness = "none"
+	}
+	if cfg.HarnessMode == "" {
+		cfg.HarnessMode = "inline"
+	}
+	if cfg.HarnessInterruptPolicy == "" {
+		cfg.HarnessInterruptPolicy = "steer"
+	}
+	if cfg.HarnessRPCCommand == "" {
+		cfg.HarnessRPCCommand = "pig"
 	}
 	return cfg, nil
 }
@@ -201,6 +226,15 @@ func applyEnvOverrides(cfg *BotConfig) {
 	setStr("PIPEGO_SIP_ADDR", &cfg.SIPAddr)
 	setStr("PIPEGO_LOCAL_INPUT_DEVICE", &cfg.LocalInputDevice)
 	setStr("PIPEGO_LOCAL_OUTPUT_DEVICE", &cfg.LocalOutputDevice)
+	setStr("PIPEGO_HARNESS", &cfg.Harness)
+	setStr("PIPEGO_HARNESS_MODE", &cfg.HarnessMode)
+	setStr("PIPEGO_HARNESS_WORK_DIR", &cfg.HarnessWorkDir)
+	setStr("PIPEGO_HARNESS_INTERRUPT", &cfg.HarnessInterruptPolicy)
+	setBool("PIPEGO_HARNESS_INHERIT_PIG_HOME", &cfg.HarnessInheritPiGHome)
+	setStr("PIPEGO_HARNESS_RPC_SOCKET", &cfg.HarnessRPCSocket)
+	setStr("PIPEGO_HARNESS_RPC_COMMAND", &cfg.HarnessRPCCommand)
+	setBool("PIPEGO_HARNESS_NO_SESSION", &cfg.HarnessNoSession)
+	setStr("PIPEGO_HARNESS_THINKING_LEVEL", &cfg.HarnessThinkingLevel)
 }
 
 // parseTOMLInto parses flat and sectioned TOML key = value settings into BotConfig without external deps.

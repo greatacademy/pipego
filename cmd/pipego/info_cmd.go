@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
@@ -16,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/greatacademy/pipego/dsp"
+	pigembed "github.com/greatacademy/pipego/harness/pig/embed"
 	"github.com/greatacademy/pipego/smartturn"
 )
 
@@ -165,13 +167,17 @@ var capabilityCatalog = []catalogEntry{
 	{Name: "openai", Category: "realtime", EnvVar: "OPENAI_API_KEY", Description: "OpenAI Realtime speech-to-speech WebSocket"},
 	{Name: "google", Category: "realtime", EnvVar: "GEMINI_API_KEY", Description: "Google Gemini Multimodal Live WebSocket"},
 	{Name: "azure-voice-live", Category: "realtime", EnvVar: "AZURE_VOICE_LIVE_API_KEY", Description: "Azure AI Foundry Voice Live S2S (Semantic VAD, Deep Noise Suppression, Neural HD)"},
+
+	// Agent Harness
+	{Name: "pig-embed", Category: "harness", Description: "In-process embedded PiG coding agent harness scoped to $PIPEGO_HOME/agent"},
+	{Name: "pig-rpc", Category: "harness", Description: "Out-of-process PiG/Pi JSONL RPC harness (stdio subprocess or --listen Unix socket)"},
 }
 
 func newListCmd() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
-		Use:   "list [transports|stt|llm|tts|realtime]",
-		Short: "List all supported transports, STT, LLM, TTS, and Realtime providers",
+		Use:   "list [transports|stt|llm|tts|realtime|harness]",
+		Short: "List all supported transports, STT, LLM, TTS, Realtime, and Agent Harness providers",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			filter := ""
@@ -185,7 +191,7 @@ func newListCmd() *cobra.Command {
 				}
 			}
 			if len(items) == 0 {
-				return fmt.Errorf("unknown category %q (choose transports, stt, llm, tts, or realtime)", filter)
+				return fmt.Errorf("unknown category %q (choose transports, stt, llm, tts, realtime, or harness)", filter)
 			}
 			if asJSON {
 				enc := json.NewEncoder(cmd.OutOrStdout())
@@ -269,8 +275,8 @@ func runDoctorChecks(ctx context.Context, home PipeGoHome, noGlobal bool) []doct
 		_ = dspRT.Close(ctx)
 	}
 
-	// Check SmartTurn v3.2 native runtime (read-only: never create $PIPEGO_HOME/cache).
-	if stRT, err := smartturn.NewNativeRuntime(home.SmartTurnOptions(false)...); err != nil {
+	// Check SmartTurn v3.2 native runtime (caches extracted dylib under $PIPEGO_HOME/cache/native).
+	if stRT, err := smartturn.NewNativeRuntime(home.SmartTurnOptions(true)...); err != nil {
 		checks = append(checks, doctorCheck{Name: "smartturn-v3.2", Status: "warn", Detail: err.Error()})
 	} else {
 		detail := "pure-Go ONNX fallback"
@@ -280,6 +286,26 @@ func runDoctorChecks(ctx context.Context, home PipeGoHome, noGlobal bool) []doct
 		checks = append(checks, doctorCheck{Name: "smartturn-v3.2", Status: "ok", Detail: detail})
 		_ = stRT.Close()
 	}
+
+	// Report embedded PiG agent harness state under $PIPEGO_HOME/agent and external `pig` CLI availability.
+	var agentParts []string
+	agentParts = append(agentParts, fmt.Sprintf("auth=%t", isRegularFile(filepath.Join(home.AgentDir, "auth.json"))))
+	agentParts = append(agentParts, fmt.Sprintf("models=%t", isRegularFile(filepath.Join(home.AgentDir, "models.json"))))
+	if sessions, sErr := pigembed.ListSessions(home.SessionsDir); sErr == nil {
+		agentParts = append(agentParts, fmt.Sprintf("sessions=%d", len(sessions)))
+	} else {
+		agentParts = append(agentParts, "sessions=0")
+	}
+	if pigPath, pErr := exec.LookPath("pig"); pErr == nil {
+		agentParts = append(agentParts, "external_pig="+pigPath)
+	} else {
+		agentParts = append(agentParts, "external_pig=none")
+	}
+	checks = append(checks, doctorCheck{
+		Name:   "agent-harness",
+		Status: "ok",
+		Detail: fmt.Sprintf("pig-embed ready at %s (%s)", home.AgentDir, strings.Join(agentParts, ", ")),
+	})
 
 	// Report which provider credentials are configured in the environment.
 	envKeys := []string{

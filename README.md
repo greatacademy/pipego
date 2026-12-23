@@ -22,7 +22,7 @@ go install github.com/greatacademy/pipego/cmd/pipego@v0.1.1
 
 Prebuilt CLI archives (`linux`, `darwin`, `windows`) and optional native Rust acceleration/protocol bridges (`libpipego_smartturn`, `libpipego_moq`, `libpipego_daily`) are published on [GitHub Releases](https://github.com/greatacademy/pipego/releases).
 
-The `pipego` CLI supports a layered home directory (`--home` > `PIPEGO_HOME` > `$XDG_CONFIG_HOME/pipego` > `~/.pipego`) for optional global defaults (`config.yaml`), auto-discovered local models/native libraries (`models/lib/`), and opt-in recordings/uploads/eval reports (`--record`, `--uploads`, `--save-reports auto`). Run `pipego doctor` to inspect your local environment.
+The `pipego` CLI supports a layered home directory (`--home` > `PIPEGO_HOME` > `$XDG_CONFIG_HOME/pipego` > `~/.pipego`) for optional global defaults (`config.yaml`), auto-discovered local models/native libraries (`models/lib/`), opt-in recordings/uploads/eval reports (`--record`, `--uploads`, `--save-reports auto`), and built-in embedded PiG agent harness support (`pipego serve --harness pig-embed`, `pipego agent login|auth|sessions|pig`). Run `pipego doctor` to inspect your local environment.
 
 ## Documentation
 
