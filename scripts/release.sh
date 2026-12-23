@@ -22,6 +22,7 @@ PUBLISHABLE_SUBMODULES=(
   "dsp"
   "text"
   "smartturn"
+  "harness/pig/durable"
   "harness/pig/embed"
   "cmd/pipego"
 )

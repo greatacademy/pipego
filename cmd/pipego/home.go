@@ -36,6 +36,8 @@ type PipeGoHome struct {
 	EvalsDir      string `json:"evals_dir"`
 	AgentDir      string `json:"agent_dir"`
 	SessionsDir   string `json:"sessions_dir"`
+	DurableDir    string `json:"durable_dir"`
+	DurableDBPath string `json:"durable_db_path"`
 }
 
 // ResolveHome determines the active PipeGo CLI home directory using the precedence:
@@ -96,6 +98,8 @@ func ResolveHome(flagOverride string) (PipeGoHome, error) {
 		EvalsDir:      filepath.Join(dataDir, "evals"),
 		AgentDir:      agentDir,
 		SessionsDir:   filepath.Join(agentDir, "sessions"),
+		DurableDir:    filepath.Join(agentDir, "durable"),
+		DurableDBPath: filepath.Join(agentDir, "durable", "state.db"),
 	}
 	home.ConfigFile = findGlobalConfigFile(root)
 	return home, nil

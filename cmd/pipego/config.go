@@ -50,6 +50,9 @@ type BotConfig struct {
 	HarnessRPCCommand      string     `json:"harness_rpc_command" yaml:"harness_rpc_command"`
 	HarnessNoSession       bool       `json:"harness_no_session" yaml:"harness_no_session"`
 	HarnessThinkingLevel   string     `json:"harness_thinking_level" yaml:"harness_thinking_level"`
+	HarnessDurableStore    string     `json:"harness_durable_store" yaml:"harness_durable_store"`
+	HarnessDurablePath     string     `json:"harness_durable_path" yaml:"harness_durable_path"`
+	HarnessApprovalPolicy  string     `json:"harness_approval_policy" yaml:"harness_approval_policy"`
 	Home                   PipeGoHome `json:"-" yaml:"-"`
 }
 
@@ -80,6 +83,8 @@ func DefaultBotConfig() BotConfig {
 		HarnessMode:            "inline",
 		HarnessInterruptPolicy: "steer",
 		HarnessRPCCommand:      "pig",
+		HarnessDurableStore:    "sqlite",
+		HarnessApprovalPolicy:  "none",
 	}
 }
 
@@ -147,6 +152,12 @@ func LoadBotConfigWithOptions(path string, opts LoadConfigOptions) (BotConfig, e
 	}
 	if cfg.HarnessRPCCommand == "" {
 		cfg.HarnessRPCCommand = "pig"
+	}
+	if cfg.HarnessDurableStore == "" {
+		cfg.HarnessDurableStore = "sqlite"
+	}
+	if cfg.HarnessApprovalPolicy == "" {
+		cfg.HarnessApprovalPolicy = "none"
 	}
 	return cfg, nil
 }
@@ -235,6 +246,9 @@ func applyEnvOverrides(cfg *BotConfig) {
 	setStr("PIPEGO_HARNESS_RPC_COMMAND", &cfg.HarnessRPCCommand)
 	setBool("PIPEGO_HARNESS_NO_SESSION", &cfg.HarnessNoSession)
 	setStr("PIPEGO_HARNESS_THINKING_LEVEL", &cfg.HarnessThinkingLevel)
+	setStr("PIPEGO_HARNESS_DURABLE_STORE", &cfg.HarnessDurableStore)
+	setStr("PIPEGO_HARNESS_DURABLE_PATH", &cfg.HarnessDurablePath)
+	setStr("PIPEGO_HARNESS_APPROVAL_POLICY", &cfg.HarnessApprovalPolicy)
 }
 
 // parseTOMLInto parses flat and sectioned TOML key = value settings into BotConfig without external deps.

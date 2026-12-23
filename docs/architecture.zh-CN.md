@@ -97,7 +97,8 @@ pipego/
 ├── harness/                        # [根模块] 通用 Agent Harness 接口、模式 A 内联处理器、模式 B 异步 Worker、RTVI `agent.*` 桥接
 │   └── pig/
 │       ├── rpc/                    # [根模块] PiG/Pi 1.9.0 JSONL RPC 驱动（stdio + `--listen` Unix Socket，零外部依赖）
-│       └── embed/                  # [子模块] 进程内嵌入 PiG（`github.com/Pi-in-Go/PiG/coding`）Go SDK（独立应用 AppHome 与 UIContext 桥接）
+│       ├── durable/                # [子模块] 进程内嵌入 PiG Durable（`github.com/Pi-in-Go/PiG/durable`，纯 Go SQLite/JSONL/Memory、跨重启审批门控与信号唤醒）
+│       └── embed/                  # [子模块] 进程内嵌入 PiG（`github.com/Pi-in-Go/PiG/coding`）Go SDK（独立应用 AppHome、共享 ModelRuntime 与 UIContext 桥接）
 │
 ├── dsp/                            # [子模块 + dsp/rust/] rubato、nnnoiseless、8kHz/16kHz Silero VAD v5（WASM）
 ├── text/                           # [子模块 + text/rust/] 流式分句、表达标签与 13 种 TTS 口语转换（WASM）
@@ -164,4 +165,4 @@ pipego/
   * `models/` 与 `models/lib/` — 自动发现本地 ONNX 权重（`smart-turn-v3.2-cpu.onnx`）及可选原生动态库（`libpipego_smartturn`、`libpipego_moq`、`libpipego_daily`、`libdaily_core`），并由 `pipego doctor` 输出诊断状态。
   * `cache/` — 可安全重建的运行时缓存（如解包的 SmartTurn 原生库）。
   * `data/{recordings,uploads,evals}/` — 默认关闭的隐私安全持久化目录，仅在显式开启 `--record` / `record_dir: auto`、`--uploads` / `uploads_dir: auto` 或 `pipego eval run --save-reports auto` 时启用。
-  * `agent/` 与 `agent/sessions/` — 与 `harness/pig/embed.AppHomeConfig` 完全对齐的嵌入式 PiG 目录（`auth.json`、`models.json`、`sessions/`）。可通过 `pipego serve --harness pig-embed`（或 `pig-rpc`）以 `inline`（模式 A）或 `worker`（模式 B）运行语音编码 Agent，并通过 `pipego agent login|logout|auth|sessions|pig` 管理凭证、会话或直接透传完整 PiG CLI。
+  * `agent/`、`agent/sessions/` 与 `agent/durable/` — 供 `pig-embed` 与 `pig-durable` 共享的嵌入式 PiG 目录（`auth.json`、`models.json`、`sessions/` 及纯 Go SQLite/JSONL 持久库 `durable/state.db`）。可通过 `pipego serve --harness pig-embed|pig-durable|pig-rpc` 以 `inline`（模式 A）或 `worker`（模式 B）运行，并通过 `pipego agent login|logout|auth|sessions|approvals|approve|deny|pig` 管理凭证、会话、跨重启审批或透传完整 PiG CLI。

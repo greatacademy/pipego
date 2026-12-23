@@ -97,7 +97,8 @@ pipego/
 ├── harness/                        # [Root] Generic Agent Harness contract, Mode A inline Processor, Mode B async Worker, RTVI `agent.*` bridge
 │   └── pig/
 │       ├── rpc/                    # [Root] PiG/Pi 1.9.0 JSONL RPC backend (stdio + `--listen` Unix socket, zero external deps)
-│       └── embed/                  # [Submodule] In-process PiG (`github.com/Pi-in-Go/PiG/coding`) Go SDK with isolated AppHome & UIContext bridge
+│       ├── durable/                # [Submodule] In-process PiG Durable (`github.com/Pi-in-Go/PiG/durable`) over pure-Go SQLite/JSONL/Memory with crash-recoverable approvals & signals
+│       └── embed/                  # [Submodule] In-process PiG (`github.com/Pi-in-Go/PiG/coding`) Go SDK with isolated AppHome, shared ModelRuntime & UIContext bridge
 │
 ├── dsp/                            # [Submodule + dsp/rust/] rubato, nnnoiseless, 8kHz/16kHz Silero VAD v5 (WASM)
 ├── text/                           # [Submodule + text/rust/] SentenceSegmenter, Expressive, 13 Spoken TTS Transforms (WASM)
@@ -164,4 +165,4 @@ pipego/
   * `models/` & `models/lib/` — auto-discovered ONNX weights (`smart-turn-v3.2-cpu.onnx`) and optional native shared libraries (`libpipego_smartturn`, `libpipego_moq`, `libpipego_daily`, `libdaily_core`), inspected by `pipego doctor`.
   * `cache/` — rebuildable runtime cache (e.g. extracted SmartTurn native libraries).
   * `data/{recordings,uploads,evals}/` — privacy-by-default opt-in storage enabled explicitly via `--record` / `record_dir: auto`, `--uploads` / `uploads_dir: auto`, or `pipego eval run --save-reports auto`.
-  * `agent/` & `agent/sessions/` — isolated PiG embedded agent directory (`auth.json`, `models.json`, `sessions/`) aligned with `harness/pig/embed.AppHomeConfig`. Run `pipego serve --harness pig-embed` (or `pig-rpc`) in `inline` (Mode A) or `worker` (Mode B) mode, and manage credentials/sessions or invoke full PiG CLI via `pipego agent login|logout|auth|sessions|pig`.
+  * `agent/`, `agent/sessions/` & `agent/durable/` — isolated PiG embedded agent directory (`auth.json`, `models.json`, `sessions/`, and durable SQLite/JSONL store `durable/state.db`) shared cleanly across `pig-embed` and `pig-durable`. Run `pipego serve --harness pig-embed|pig-durable|pig-rpc` in `inline` (Mode A) or `worker` (Mode B) mode, and manage credentials, sessions, parked durable approvals, or full PiG CLI via `pipego agent login|logout|auth|sessions|approvals|approve|deny|pig`.

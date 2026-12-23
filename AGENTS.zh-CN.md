@@ -32,9 +32,9 @@ pnpm nx show projects                                 # 列出自动推断的项
 ## Go 约定
 
 ### 模块与依赖
-- PipeGo 采用地道 Go 根目录布局，收敛为 **14 个 Go 模块**（`go` 版本统一为 `1.27.5`）：
+- PipeGo 采用地道 Go 根目录布局，收敛为 **15 个 Go 模块**（`go` 版本统一为 `1.27.5`）：
   - **根模块**（`github.com/greatacademy/pipego`，零 `replace` 指令）：包含全部轻量核心包（`audio`、`bus`、`bus/pgmq`、`classifiers`、`eval`、`expressive`、`flows`、`frames`、`harness`、`harness/pig/rpc`、`llm`、`otel`、`pipeline`、`proto`、`rtvi`、`turns`、`worker`）、全部 11 个 `providers/*` 及轻量传输层（`transports/{avatar,daily,local,moq,websocket}`）。
-  - **13 个可选/重型子模块**：`bus/nats`、`bus/valkey`、`transports/webrtc`、`transports/whatsapp`、`transports/livekit`、`transports/sip`、`client`、`dsp`、`text`、`smartturn`、`harness/pig/embed`、`cmd/pipego` 与 `examples`。
+  - **14 个可选/重型子模块**：`bus/nats`、`bus/valkey`、`transports/webrtc`、`transports/whatsapp`、`transports/livekit`、`transports/sip`、`client`、`dsp`、`text`、`smartturn`、`harness/pig/durable`、`harness/pig/embed`、`cmd/pipego` 与 `examples`。
 - 子模块的仓库内依赖**同时**写入 `go.work` 和各自 `go.mod` 的 `require` + 相对路径 `replace`，确保 `GOWORK=off go mod tidy` 正常工作：
   ```bash
   go mod edit -require=github.com/greatacademy/pipego@v0.0.0 -replace=github.com/greatacademy/pipego=../..

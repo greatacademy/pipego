@@ -21,6 +21,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/greatacademy/pipego/harness"
+	pigdur "github.com/greatacademy/pipego/harness/pig/durable"
 	pigembed "github.com/greatacademy/pipego/harness/pig/embed"
 	pigrpc "github.com/greatacademy/pipego/harness/pig/rpc"
 	"github.com/greatacademy/pipego/rtvi"
@@ -68,6 +69,31 @@ func agentAppHomeConfig(home PipeGoHome, inherit bool) pigembed.AppHomeConfig {
 	}
 }
 
+func resolveDurableStorage(appHome pigembed.AppHome, storeStr, pathOverride string, ephemeral bool) (pigdur.StorageKind, string) {
+	kind := pigdur.StorageKind(strings.ToLower(strings.TrimSpace(storeStr)))
+	if ephemeral && kind == "" {
+		return pigdur.StorageMemory, ""
+	}
+	if kind == "" {
+		kind = pigdur.StorageSQLite
+	}
+	if kind == pigdur.StorageMemory {
+		return pigdur.StorageMemory, ""
+	}
+	p := strings.TrimSpace(pathOverride)
+	if p != "" {
+		if expanded, err := expandTilde(p); err == nil {
+			p = expanded
+		}
+		return kind, p
+	}
+	durableRoot := filepath.Join(appHome.AgentDir, "durable")
+	if kind == pigdur.StorageJSONL {
+		return kind, filepath.Join(durableRoot, "jsonl")
+	}
+	return kind, filepath.Join(durableRoot, "state.db")
+}
+
 func buildHarnessBackend(cfg BotConfig) (harness.Backend, func() error, error) {
 	noop := func() error { return nil }
 	kind := strings.ToLower(strings.TrimSpace(cfg.Harness))
@@ -85,6 +111,31 @@ func buildHarnessBackend(cfg BotConfig) (harness.Backend, func() error, error) {
 		b := pigembed.NewBackend(pigembed.Config{
 			Home:             homeCfg,
 			DefaultModelSpec: cfg.Model,
+		})
+		return b, b.Close, nil
+	case "pig-durable", "durable":
+		if _, err := parseHarnessInterruptPolicy(cfg.HarnessInterruptPolicy); err != nil {
+			return nil, noop, err
+		}
+		if m := strings.ToLower(strings.TrimSpace(cfg.HarnessMode)); m != "" && m != "inline" && m != "worker" {
+			return nil, noop, fmt.Errorf("unsupported harness_mode %q (choose inline or worker)", cfg.HarnessMode)
+		}
+		appHome, err := pigembed.ResolveAppHome(agentAppHomeConfig(cfg.Home, cfg.HarnessInheritPiGHome))
+		if err != nil {
+			return nil, noop, err
+		}
+		storeKind, storePath := resolveDurableStorage(appHome, cfg.HarnessDurableStore, cfg.HarnessDurablePath, cfg.HarnessNoSession)
+		if cfg.HarnessNoSession {
+			storeKind = pigdur.StorageMemory
+			storePath = ""
+		}
+		b := pigdur.NewBackend(pigdur.Config{
+			StorageKind:      storeKind,
+			StoragePath:      storePath,
+			AgentDir:         appHome.AgentDir,
+			DefaultModelSpec: cfg.Model,
+			WorkDir:          cfg.HarnessWorkDir,
+			ApprovalPolicy:   pigdur.ApprovalPolicy(cfg.HarnessApprovalPolicy),
 		})
 		return b, b.Close, nil
 	case "pig-rpc", "rpc":
@@ -105,7 +156,7 @@ func buildHarnessBackend(cfg BotConfig) (harness.Backend, func() error, error) {
 		})
 		return b, noop, nil
 	default:
-		return nil, noop, fmt.Errorf("unsupported harness %q (choose none, pig-embed, or pig-rpc)", cfg.Harness)
+		return nil, noop, fmt.Errorf("unsupported harness %q (choose none, pig-embed, pig-durable, or pig-rpc)", cfg.Harness)
 	}
 }
 
@@ -129,8 +180,11 @@ func openHarnessSession(ctx context.Context, backend harness.Backend, cfg BotCon
 
 func attachHarnessRTVIBridge(rp *rtvi.Processor, sess harness.Session) {
 	var opts []harness.RTVIBridgeOption
-	if es, ok := sess.(*pigembed.Session); ok {
-		opts = append(opts, harness.WithSessionLister(es.ListSessions))
+	switch s := sess.(type) {
+	case *pigembed.Session:
+		opts = append(opts, harness.WithSessionLister(s.ListSessions))
+	case *pigdur.Session:
+		opts = append(opts, harness.WithSessionLister(s.ListSessions))
 	}
 	harness.NewRTVIBridge(sess, opts...).Attach(rp, nil)
 }
@@ -189,6 +243,9 @@ func newAgentCmd() *cobra.Command {
 	cmd.AddCommand(newAgentLogoutCmd())
 	cmd.AddCommand(newAgentAuthCmd())
 	cmd.AddCommand(newAgentSessionsCmd())
+	cmd.AddCommand(newAgentApprovalsCmd())
+	cmd.AddCommand(newAgentResolveApprovalCmd("approve", true))
+	cmd.AddCommand(newAgentResolveApprovalCmd("deny", false))
 	cmd.AddCommand(newAgentPiGPassthroughCmd())
 	return cmd
 }
@@ -385,19 +442,54 @@ func newAgentAuthCmd() *cobra.Command {
 	return cmd
 }
 
+func durableStoreExists(kind pigdur.StorageKind, path string) bool {
+	if kind == pigdur.StorageMemory || strings.TrimSpace(path) == "" {
+		return false
+	}
+	_, err := os.Stat(path)
+	return err == nil
+}
+
 func newAgentSessionsCmd() *cobra.Command {
 	var asJSON bool
+	var source, durableStore, durablePath string
 	cmd := &cobra.Command{
 		Use:   "sessions",
-		Short: "List persisted PiG agent sessions under $PIPEGO_HOME/agent/sessions",
+		Short: "List persisted PiG agent sessions (embed JSONL and/or durable store)",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			appHome, _, err := resolveAgentAppHome(cmd)
 			if err != nil {
 				return err
 			}
-			sessions, err := pigembed.ListSessions(appHome.SessionDir)
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
+			src := strings.ToLower(strings.TrimSpace(source))
+			if src == "" {
+				src = "all"
+			}
+			var sessions []harness.SessionSummary
+			if src == "all" || src == "embed" {
+				embedSessions, sErr := pigembed.ListSessions(appHome.SessionDir)
+				if sErr != nil && !errors.Is(sErr, os.ErrNotExist) {
+					return sErr
+				}
+				sessions = append(sessions, embedSessions...)
+			}
+			if src == "all" || src == "durable" {
+				sk, sp := resolveDurableStorage(appHome, durableStore, durablePath, false)
+				if durableStoreExists(sk, sp) {
+					db := pigdur.NewBackend(pigdur.Config{
+						StorageKind:               sk,
+						StoragePath:               sp,
+						AgentDir:                  appHome.AgentDir,
+						ReadOnly:                  true,
+						DisableBuiltinCodingTools: true,
+					})
+					durSessions, dErr := db.ListConversations(cmd.Context())
+					_ = db.Close()
+					if dErr != nil {
+						return dErr
+					}
+					sessions = append(sessions, durSessions...)
+				}
 			}
 			if sessions == nil {
 				sessions = []harness.SessionSummary{}
@@ -408,7 +500,7 @@ func newAgentSessionsCmd() *cobra.Command {
 				return enc.Encode(sessions)
 			}
 			if len(sessions) == 0 {
-				_, err := fmt.Fprintf(cmd.OutOrStdout(), "No agent sessions found in %s\n", appHome.SessionDir)
+				_, err := fmt.Fprintf(cmd.OutOrStdout(), "No agent sessions found in %s\n", appHome.AgentDir)
 				return err
 			}
 			tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
@@ -428,6 +520,102 @@ func newAgentSessionsCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Output sessions as JSON")
+	cmd.Flags().StringVar(&source, "source", "all", "Session source: all, embed, or durable")
+	cmd.Flags().StringVar(&durableStore, "durable-store", "sqlite", "Durable storage kind (sqlite or jsonl)")
+	cmd.Flags().StringVar(&durablePath, "durable-path", "", "Override durable storage file/dir path")
+	return cmd
+}
+
+func newAgentApprovalsCmd() *cobra.Command {
+	var asJSON bool
+	var durableStore, durablePath string
+	cmd := &cobra.Command{
+		Use:   "approvals",
+		Short: "List pending crash-recoverable tool approvals in the durable store",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			appHome, _, err := resolveAgentAppHome(cmd)
+			if err != nil {
+				return err
+			}
+			sk, sp := resolveDurableStorage(appHome, durableStore, durablePath, false)
+			pending := []pigdur.PendingApproval{}
+			if durableStoreExists(sk, sp) {
+				db := pigdur.NewBackend(pigdur.Config{
+					StorageKind:               sk,
+					StoragePath:               sp,
+					AgentDir:                  appHome.AgentDir,
+					ReadOnly:                  true,
+					DisableBuiltinCodingTools: true,
+				})
+				items, pErr := db.ListPendingApprovals(cmd.Context())
+				_ = db.Close()
+				if pErr != nil {
+					return pErr
+				}
+				if items != nil {
+					pending = items
+				}
+			}
+			if asJSON {
+				enc := json.NewEncoder(cmd.OutOrStdout())
+				enc.SetIndent("", "  ")
+				return enc.Encode(pending)
+			}
+			if len(pending) == 0 {
+				_, err := fmt.Fprintf(cmd.OutOrStdout(), "No pending durable approvals\n")
+				return err
+			}
+			tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
+			_, _ = fmt.Fprintln(tw, "ID\tCONV\tTOOL\tMESSAGE")
+			for _, p := range pending {
+				_, _ = fmt.Fprintf(tw, "%s\tconv:%d\t%s\t%s\n", p.ID, p.ConversationID, p.ToolName, p.Message)
+			}
+			return tw.Flush()
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "Output pending approvals as JSON")
+	cmd.Flags().StringVar(&durableStore, "durable-store", "sqlite", "Durable storage kind (sqlite or jsonl)")
+	cmd.Flags().StringVar(&durablePath, "durable-path", "", "Override durable storage file/dir path")
+	return cmd
+}
+
+func newAgentResolveApprovalCmd(use string, allow bool) *cobra.Command {
+	var durableStore, durablePath string
+	action := "Approve"
+	if !allow {
+		action = "Deny"
+	}
+	cmd := &cobra.Command{
+		Use:   use + " <approval-id>",
+		Short: action + " a pending parked durable tool approval",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			appHome, _, err := resolveAgentAppHome(cmd)
+			if err != nil {
+				return err
+			}
+			sk, sp := resolveDurableStorage(appHome, durableStore, durablePath, false)
+			if !durableStoreExists(sk, sp) {
+				return fmt.Errorf("durable store %q does not exist", sp)
+			}
+			db := pigdur.NewBackend(pigdur.Config{
+				StorageKind:    sk,
+				StoragePath:    sp,
+				AgentDir:       appHome.AgentDir,
+				ApprovalPolicy: pigdur.ApprovalRisky,
+			})
+			defer func() { _ = db.Close() }()
+
+			res, err := db.ResolveApproval(cmd.Context(), args[0], allow)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s %s: %s\n", strings.ToLower(action), args[0], res)
+			return err
+		},
+	}
+	cmd.Flags().StringVar(&durableStore, "durable-store", "sqlite", "Durable storage kind (sqlite or jsonl)")
+	cmd.Flags().StringVar(&durablePath, "durable-path", "", "Override durable storage file/dir path")
 	return cmd
 }
 

@@ -8,6 +8,7 @@ use (
 	./cmd/pipego
 	./dsp
 	./examples
+	./harness/pig/durable
 	./harness/pig/embed
 	./smartturn
 	./text

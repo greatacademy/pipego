@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/greatacademy/pipego/dsp"
+	pigdur "github.com/greatacademy/pipego/harness/pig/durable"
 	pigembed "github.com/greatacademy/pipego/harness/pig/embed"
 	"github.com/greatacademy/pipego/smartturn"
 )
@@ -170,6 +171,7 @@ var capabilityCatalog = []catalogEntry{
 
 	// Agent Harness
 	{Name: "pig-embed", Category: "harness", Description: "In-process embedded PiG coding agent harness scoped to $PIPEGO_HOME/agent"},
+	{Name: "pig-durable", Category: "harness", Description: "In-process crash-recoverable PiG Durable harness (pure-Go SQLite/JSONL, parked approvals & signals)"},
 	{Name: "pig-rpc", Category: "harness", Description: "Out-of-process PiG/Pi JSONL RPC harness (stdio subprocess or --listen Unix socket)"},
 }
 
@@ -295,6 +297,22 @@ func runDoctorChecks(ctx context.Context, home PipeGoHome, noGlobal bool) []doct
 		agentParts = append(agentParts, fmt.Sprintf("sessions=%d", len(sessions)))
 	} else {
 		agentParts = append(agentParts, "sessions=0")
+	}
+	if isRegularFile(home.DurableDBPath) {
+		db := pigdur.NewBackend(pigdur.Config{
+			StorageKind:               pigdur.StorageSQLite,
+			StoragePath:               home.DurableDBPath,
+			AgentDir:                  home.AgentDir,
+			ReadOnly:                  true,
+			DisableBuiltinCodingTools: true,
+		})
+		if convs, cErr := db.ListConversations(ctx); cErr == nil {
+			agentParts = append(agentParts, fmt.Sprintf("durable_convs=%d", len(convs)))
+		}
+		if pending, pErr := db.ListPendingApprovals(ctx); pErr == nil {
+			agentParts = append(agentParts, fmt.Sprintf("pending_approvals=%d", len(pending)))
+		}
+		_ = db.Close()
 	}
 	if pigPath, pErr := exec.LookPath("pig"); pErr == nil {
 		agentParts = append(agentParts, "external_pig="+pigPath)
