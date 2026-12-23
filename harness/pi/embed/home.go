@@ -18,10 +18,10 @@ import (
 // AppHomeConfig controls how an embedded monolithic application resolves its
 // own isolated home directory (credentials, settings, skills, extensions, and
 // persisted JSONL sessions) so it does not collide with a user's personal
-// `~/.pig` CLI installation unless explicitly requested.
+// `~/.pi` CLI installation unless explicitly requested.
 type AppHomeConfig struct {
 	// AppName identifies the application (e.g. "my-voice-studio"). When HomeDir
-	// is empty and InheritPiGHome is false, AppName selects `<UserConfigDir>/<AppName>`
+	// is empty and InheritPiHome is false, AppName selects `<UserConfigDir>/<AppName>`
 	// and defaults the environment override to `<APPNAME>_HOME`.
 	AppName string
 
@@ -43,21 +43,22 @@ type AppHomeConfig struct {
 	// CacheDir optionally overrides `<HomeDir>/cache`.
 	CacheDir string
 
-	// InheritPiGHome opts into sharing the global PiG CLI home (`PIG_HOME` /
-	// `PIG_CODING_AGENT_DIR` / `~/.pig`) when HomeDir and EnvVar are unset.
-	// Defaults to false so standalone apps remain strictly isolated.
-	InheritPiGHome bool
+	// InheritPiHome opts into sharing the global Pi CLI home (`PI_HOME` /
+	// `PI_CODING_AGENT_DIR` / `~/.pi`, with fallback to `PIG_HOME`) when
+	// HomeDir and EnvVar are unset. Defaults to false so standalone apps remain
+	// strictly isolated.
+	InheritPiHome bool
 }
 
 // AppHome holds the resolved directory paths for an embedded application's
-// PiG state.
+// Pi state.
 type AppHome struct {
-	AppName      string
-	RootDir      string
-	AgentDir     string
-	SessionDir   string
-	CacheDir     string
-	InheritedPiG bool
+	AppName     string
+	RootDir     string
+	AgentDir    string
+	SessionDir  string
+	CacheDir    string
+	InheritedPi bool
 }
 
 // ResolveAppHome resolves an isolated application home layout from cfg without
@@ -91,29 +92,38 @@ func ResolveAppHome(cfg AppHomeConfig) (AppHome, error) {
 				return AppHome{}, fmt.Errorf("resolve %s=%q: %w", envVar, v, err)
 			}
 			rootDir = expanded
-		} else if cfg.InheritPiGHome {
+		} else if cfg.InheritPiHome {
 			inherited = true
-			if v := strings.TrimSpace(os.Getenv("PIG_HOME")); v != "" {
+			if v := strings.TrimSpace(os.Getenv("PI_HOME")); v != "" {
+				expanded, err := expandTilde(v)
+				if err != nil {
+					return AppHome{}, fmt.Errorf("resolve PI_HOME=%q: %w", v, err)
+				}
+				rootDir = expanded
+			} else if v := strings.TrimSpace(os.Getenv("PIG_HOME")); v != "" {
 				expanded, err := expandTilde(v)
 				if err != nil {
 					return AppHome{}, fmt.Errorf("resolve PIG_HOME=%q: %w", v, err)
 				}
 				rootDir = expanded
 			} else if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
-				rootDir = filepath.Join(xdg, "pig")
+				rootDir = filepath.Join(xdg, "pi")
 			} else {
 				uHome, err := os.UserHomeDir()
 				if err != nil {
 					return AppHome{}, fmt.Errorf("resolve user home: %w", err)
 				}
-				rootDir = filepath.Join(uHome, ".pig")
+				rootDir = filepath.Join(uHome, ".pi")
 			}
-			if v := strings.TrimSpace(os.Getenv("PIG_CODING_AGENT_DIR")); v != "" {
-				expanded, err := expandTilde(v)
-				if err != nil {
-					return AppHome{}, fmt.Errorf("resolve PIG_CODING_AGENT_DIR=%q: %w", v, err)
+			for _, envKey := range []string{"PI_CODING_AGENT_DIR", "PIG_CODING_AGENT_DIR"} {
+				if v := strings.TrimSpace(os.Getenv(envKey)); v != "" {
+					expanded, err := expandTilde(v)
+					if err != nil {
+						return AppHome{}, fmt.Errorf("resolve %s=%q: %w", envKey, v, err)
+					}
+					agentDir = expanded
+					break
 				}
-				agentDir = expanded
 			}
 		} else {
 			if cfgDir, err := os.UserConfigDir(); err == nil && cfgDir != "" {
@@ -163,12 +173,12 @@ func ResolveAppHome(cfg AppHomeConfig) (AppHome, error) {
 	}
 
 	return AppHome{
-		AppName:      appName,
-		RootDir:      rootDir,
-		AgentDir:     agentDir,
-		SessionDir:   sessionDir,
-		CacheDir:     cacheDir,
-		InheritedPiG: inherited,
+		AppName:     appName,
+		RootDir:     rootDir,
+		AgentDir:    agentDir,
+		SessionDir:  sessionDir,
+		CacheDir:    cacheDir,
+		InheritedPi: inherited,
 	}, nil
 }
 
@@ -186,7 +196,7 @@ func (h AppHome) EnsureDirs() error {
 	return nil
 }
 
-// ListSessions scans sessionDir recursively for persisted Pi/PiG `.jsonl`
+// ListSessions scans sessionDir recursively for persisted Pi `.jsonl`
 // session files and returns metadata summaries sorted newest-first by UpdatedAt.
 func ListSessions(sessionDir string) ([]harness.SessionSummary, error) {
 	if strings.TrimSpace(sessionDir) == "" {

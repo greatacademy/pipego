@@ -8,8 +8,8 @@ use (
 	./cmd/pipego
 	./dsp
 	./examples
-	./harness/pig/durable
-	./harness/pig/embed
+	./harness/pi/durable
+	./harness/pi/embed
 	./smartturn
 	./text
 	./transports/livekit

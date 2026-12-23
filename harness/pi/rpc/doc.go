@@ -1,0 +1,9 @@
+// Package rpc implements PipeGo's harness.Backend over Pi headless JSONL RPC
+// using only the Go standard library (zero external dependencies).
+//
+// Two transports are supported:
+//   - Unix domain socket daemon (`Config.SocketPath != ""`): dials a warm
+//     `pi --mode rpc --listen <path>` server with zero cold start per session.
+//   - Subprocess stdio (`Config.SocketPath == ""`): spawns `pi --mode rpc`
+//     with optional CLI flags and environment.
+package rpc

@@ -17,8 +17,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/greatacademy/pipego/dsp"
-	pigdur "github.com/greatacademy/pipego/harness/pig/durable"
-	pigembed "github.com/greatacademy/pipego/harness/pig/embed"
+	pidur "github.com/greatacademy/pipego/harness/pi/durable"
+	piembed "github.com/greatacademy/pipego/harness/pi/embed"
 	"github.com/greatacademy/pipego/smartturn"
 )
 
@@ -170,9 +170,9 @@ var capabilityCatalog = []catalogEntry{
 	{Name: "azure-voice-live", Category: "realtime", EnvVar: "AZURE_VOICE_LIVE_API_KEY", Description: "Azure AI Foundry Voice Live S2S (Semantic VAD, Deep Noise Suppression, Neural HD)"},
 
 	// Agent Harness
-	{Name: "pig-embed", Category: "harness", Description: "In-process embedded PiG coding agent harness scoped to $PIPEGO_HOME/agent"},
-	{Name: "pig-durable", Category: "harness", Description: "In-process crash-recoverable PiG Durable harness (pure-Go SQLite/JSONL, parked approvals & signals)"},
-	{Name: "pig-rpc", Category: "harness", Description: "Out-of-process PiG/Pi JSONL RPC harness (stdio subprocess or --listen Unix socket)"},
+	{Name: "pi-embed", Category: "harness", Description: "In-process embedded Pi coding agent harness scoped to $PIPEGO_HOME/agent"},
+	{Name: "pi-durable", Category: "harness", Description: "In-process crash-recoverable Pi Durable harness (pure-Go SQLite/JSONL, parked approvals & signals)"},
+	{Name: "pi-rpc", Category: "harness", Description: "Out-of-process Pi JSONL RPC harness (stdio subprocess or --listen Unix socket)"},
 }
 
 func newListCmd() *cobra.Command {
@@ -289,18 +289,18 @@ func runDoctorChecks(ctx context.Context, home PipeGoHome, noGlobal bool) []doct
 		_ = stRT.Close()
 	}
 
-	// Report embedded PiG agent harness state under $PIPEGO_HOME/agent and external `pig` CLI availability.
+	// Report embedded Pi agent harness state under $PIPEGO_HOME/agent and external `pi` CLI availability.
 	var agentParts []string
 	agentParts = append(agentParts, fmt.Sprintf("auth=%t", isRegularFile(filepath.Join(home.AgentDir, "auth.json"))))
 	agentParts = append(agentParts, fmt.Sprintf("models=%t", isRegularFile(filepath.Join(home.AgentDir, "models.json"))))
-	if sessions, sErr := pigembed.ListSessions(home.SessionsDir); sErr == nil {
+	if sessions, sErr := piembed.ListSessions(home.SessionsDir); sErr == nil {
 		agentParts = append(agentParts, fmt.Sprintf("sessions=%d", len(sessions)))
 	} else {
 		agentParts = append(agentParts, "sessions=0")
 	}
 	if isRegularFile(home.DurableDBPath) {
-		db := pigdur.NewBackend(pigdur.Config{
-			StorageKind:               pigdur.StorageSQLite,
+		db := pidur.NewBackend(pidur.Config{
+			StorageKind:               pidur.StorageSQLite,
 			StoragePath:               home.DurableDBPath,
 			AgentDir:                  home.AgentDir,
 			ReadOnly:                  true,
@@ -314,15 +314,15 @@ func runDoctorChecks(ctx context.Context, home PipeGoHome, noGlobal bool) []doct
 		}
 		_ = db.Close()
 	}
-	if pigPath, pErr := exec.LookPath("pig"); pErr == nil {
-		agentParts = append(agentParts, "external_pig="+pigPath)
+	if piPath, pErr := exec.LookPath("pi"); pErr == nil {
+		agentParts = append(agentParts, "external_pi="+piPath)
 	} else {
-		agentParts = append(agentParts, "external_pig=none")
+		agentParts = append(agentParts, "external_pi=none")
 	}
 	checks = append(checks, doctorCheck{
 		Name:   "agent-harness",
 		Status: "ok",
-		Detail: fmt.Sprintf("pig-embed ready at %s (%s)", home.AgentDir, strings.Join(agentParts, ", ")),
+		Detail: fmt.Sprintf("pi-embed/pi-durable ready at %s (%s)", home.AgentDir, strings.Join(agentParts, ", ")),
 	})
 
 	// Report which provider credentials are configured in the environment.

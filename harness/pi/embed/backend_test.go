@@ -16,7 +16,7 @@ import (
 
 	"github.com/greatacademy/pipego/frames"
 	"github.com/greatacademy/pipego/harness"
-	pigembed "github.com/greatacademy/pipego/harness/pig/embed"
+	piembed "github.com/greatacademy/pipego/harness/pi/embed"
 	"github.com/greatacademy/pipego/pipeline"
 )
 
@@ -24,15 +24,15 @@ func TestAppHomeResolutionIsolationAndSessionListing(t *testing.T) {
 	tmp := t.TempDir()
 
 	// 1. Explicit HomeDir isolates AgentDir/SessionDir/CacheDir.
-	home, err := pigembed.ResolveAppHome(pigembed.AppHomeConfig{
+	home, err := piembed.ResolveAppHome(piembed.AppHomeConfig{
 		AppName: "voice-studio",
 		HomeDir: filepath.Join(tmp, "studio-home"),
 	})
 	if err != nil {
 		t.Fatalf("ResolveAppHome: %v", err)
 	}
-	if home.InheritedPiG {
-		t.Fatalf("expected isolated home, got InheritedPiG=true")
+	if home.InheritedPi {
+		t.Fatalf("expected isolated home, got InheritedPi=true")
 	}
 	if err := home.EnsureDirs(); err != nil {
 		t.Fatalf("EnsureDirs: %v", err)
@@ -47,7 +47,7 @@ func TestAppHomeResolutionIsolationAndSessionListing(t *testing.T) {
 	// 2. App-specific env var takes precedence over OS default.
 	envHome := filepath.Join(tmp, "env-home")
 	t.Setenv("MY_DESKTOP_APP_HOME", envHome)
-	resolvedEnv, err := pigembed.ResolveAppHome(pigembed.AppHomeConfig{AppName: "my-desktop-app"})
+	resolvedEnv, err := piembed.ResolveAppHome(piembed.AppHomeConfig{AppName: "my-desktop-app"})
 	if err != nil {
 		t.Fatalf("ResolveAppHome via env: %v", err)
 	}
@@ -55,23 +55,23 @@ func TestAppHomeResolutionIsolationAndSessionListing(t *testing.T) {
 		t.Fatalf("RootDir = %q, want %q", resolvedEnv.RootDir, envHome)
 	}
 
-	// 3. Opt-in InheritPiGHome honors PIG_HOME and PIG_CODING_AGENT_DIR.
-	pigHome := filepath.Join(tmp, "pig-root")
-	pigAgent := filepath.Join(tmp, "pig-custom-agent")
-	t.Setenv("PIG_HOME", pigHome)
-	t.Setenv("PIG_CODING_AGENT_DIR", pigAgent)
-	inherited, err := pigembed.ResolveAppHome(pigembed.AppHomeConfig{
-		AppName:        "unused-when-inherited",
-		InheritPiGHome: true,
+	// 3. Opt-in InheritPiHome honors PI_HOME and PI_CODING_AGENT_DIR.
+	piHome := filepath.Join(tmp, "pi-root")
+	piAgent := filepath.Join(tmp, "pi-custom-agent")
+	t.Setenv("PI_HOME", piHome)
+	t.Setenv("PI_CODING_AGENT_DIR", piAgent)
+	inherited, err := piembed.ResolveAppHome(piembed.AppHomeConfig{
+		AppName:       "unused-when-inherited",
+		InheritPiHome: true,
 	})
 	if err != nil {
-		t.Fatalf("ResolveAppHome InheritPiGHome: %v", err)
+		t.Fatalf("ResolveAppHome InheritPiHome: %v", err)
 	}
-	if !inherited.InheritedPiG || inherited.RootDir != pigHome || inherited.AgentDir != pigAgent {
+	if !inherited.InheritedPi || inherited.RootDir != piHome || inherited.AgentDir != piAgent {
 		t.Fatalf("unexpected inherited home: %+v", inherited)
 	}
 
-	// 4. ListSessions discovers nested PiG JSONL session files and parses metadata.
+	// 4. ListSessions discovers nested Pi JSONL session files and parses metadata.
 	sub := filepath.Join(home.SessionDir, "proj-a")
 	if err := os.MkdirAll(sub, 0o700); err != nil {
 		t.Fatalf("mkdir session subdir: %v", err)
@@ -86,7 +86,7 @@ func TestAppHomeResolutionIsolationAndSessionListing(t *testing.T) {
 	if err := os.WriteFile(s1, []byte(body), 0o600); err != nil {
 		t.Fatalf("write jsonl: %v", err)
 	}
-	list, err := pigembed.ListSessions(home.SessionDir)
+	list, err := piembed.ListSessions(home.SessionDir)
 	if err != nil {
 		t.Fatalf("ListSessions: %v", err)
 	}
@@ -95,12 +95,12 @@ func TestAppHomeResolutionIsolationAndSessionListing(t *testing.T) {
 	}
 }
 
-func TestEmbeddedPiGBackendIsolatedAppHomeModeAAndUIBridge(t *testing.T) {
+func TestEmbeddedPiBackendIsolatedAppHomeModeAAndUIBridge(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		chunks := []string{
 			`data: {"id":"cmpl-1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":"Hello from "},"finish_reason":null}]}` + "\n\n",
-			`data: {"id":"cmpl-1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"embedded PiG!"},"finish_reason":null}]}` + "\n\n",
+			`data: {"id":"cmpl-1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"embedded Pi!"},"finish_reason":null}]}` + "\n\n",
 			`data: {"id":"cmpl-1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n",
 			"data: [DONE]\n\n",
 		}
@@ -111,11 +111,11 @@ func TestEmbeddedPiGBackendIsolatedAppHomeModeAAndUIBridge(t *testing.T) {
 	defer srv.Close()
 
 	appRoot := filepath.Join(t.TempDir(), "my-desktop-app")
-	homeCfg := pigembed.AppHomeConfig{
+	homeCfg := piembed.AppHomeConfig{
 		AppName: "my-desktop-app",
 		HomeDir: appRoot,
 	}
-	home, err := pigembed.ResolveAppHome(homeCfg)
+	home, err := piembed.ResolveAppHome(homeCfg)
 	if err != nil {
 		t.Fatalf("ResolveAppHome: %v", err)
 	}
@@ -137,7 +137,7 @@ func TestEmbeddedPiGBackendIsolatedAppHomeModeAAndUIBridge(t *testing.T) {
 		t.Fatalf("write models.json: %v", err)
 	}
 
-	backend := pigembed.NewBackend(pigembed.Config{
+	backend := piembed.NewBackend(piembed.Config{
 		Home:             homeCfg,
 		InMemorySettings: true,
 		NoTools:          "all",
@@ -156,7 +156,7 @@ func TestEmbeddedPiGBackendIsolatedAppHomeModeAAndUIBridge(t *testing.T) {
 	}
 	defer func() { _ = sess.Close() }()
 
-	embedSess, ok := sess.(*pigembed.Session)
+	embedSess, ok := sess.(*piembed.Session)
 	if !ok {
 		t.Fatalf("expected *embed.Session, got %T", sess)
 	}
@@ -197,8 +197,8 @@ func TestEmbeddedPiGBackendIsolatedAppHomeModeAAndUIBridge(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	if !gotEnd || gotText != "Hello from embedded PiG!" {
-		t.Fatalf("unexpected embedded PiG Mode A output: end=%v text=%q", gotEnd, gotText)
+	if !gotEnd || gotText != "Hello from embedded Pi!" {
+		t.Fatalf("unexpected embedded Pi Mode A output: end=%v text=%q", gotEnd, gotText)
 	}
 
 	st, err := sess.State(t.Context())
@@ -289,7 +289,7 @@ func extractUIRequestID(msg any) string {
 	return ""
 }
 
-func TestEmbeddedPiGBackendSharedModelRuntimeAcrossConcurrentSessions(t *testing.T) {
+func TestEmbeddedPiBackendSharedModelRuntimeAcrossConcurrentSessions(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, c := range []string{
@@ -303,11 +303,11 @@ func TestEmbeddedPiGBackendSharedModelRuntimeAcrossConcurrentSessions(t *testing
 	defer srv.Close()
 
 	appRoot := filepath.Join(t.TempDir(), "multi-session-app")
-	homeCfg := pigembed.AppHomeConfig{
+	homeCfg := piembed.AppHomeConfig{
 		AppName: "multi-session-app",
 		HomeDir: appRoot,
 	}
-	home, err := pigembed.ResolveAppHome(homeCfg)
+	home, err := piembed.ResolveAppHome(homeCfg)
 	if err != nil {
 		t.Fatalf("ResolveAppHome: %v", err)
 	}
@@ -328,7 +328,7 @@ func TestEmbeddedPiGBackendSharedModelRuntimeAcrossConcurrentSessions(t *testing
 		t.Fatalf("write models.json: %v", err)
 	}
 
-	backend := pigembed.NewBackend(pigembed.Config{
+	backend := piembed.NewBackend(piembed.Config{
 		Home:             homeCfg,
 		InMemorySettings: true,
 		NoTools:          "all",
@@ -360,8 +360,8 @@ func TestEmbeddedPiGBackendSharedModelRuntimeAcrossConcurrentSessions(t *testing
 		t.Fatalf("Open session B: %v", err)
 	}
 
-	esA := sA.(*pigembed.Session)
-	esB := sB.(*pigembed.Session)
+	esA := sA.(*piembed.Session)
+	esB := sB.(*piembed.Session)
 
 	sharedRT := backend.ModelRuntime()
 	if sharedRT == nil {
@@ -370,7 +370,7 @@ func TestEmbeddedPiGBackendSharedModelRuntimeAcrossConcurrentSessions(t *testing
 	if esA.ModelRuntime() != sharedRT || esB.ModelRuntime() != sharedRT {
 		t.Fatalf("expected both sessions to share Backend ModelRuntime: A=%p B=%p backend=%p", esA.ModelRuntime(), esB.ModelRuntime(), sharedRT)
 	}
-	if esA.PiGSession().ID() == esB.PiGSession().ID() {
+	if esA.PiSession().ID() == esB.PiSession().ID() {
 		t.Fatalf("expected distinct session IDs for concurrent sessions")
 	}
 

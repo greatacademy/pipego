@@ -19,22 +19,21 @@ import (
 	"github.com/greatacademy/pipego/harness"
 )
 
-const maxRPCLineBytes = 16 * 1024 * 1024 // matches PiG's 16 MiB command/event framing limit
+const maxRPCLineBytes = 16 * 1024 * 1024 // matches Pi's 16 MiB command/event framing limit
 
-// Config configures a PiG / Pi 1.9.0 JSONL RPC Backend.
+// Config configures a Pi JSONL RPC Backend.
 //
 // Two transports are supported with zero external Go dependencies:
 //   - Unix Socket Daemon (`SocketPath != ""`): connects to an already-running
-//     `pig --mode rpc --listen <path>` server (zero cold start per voice call).
-//   - Subprocess stdio (`SocketPath == ""`): launches `Command` (default "pig")
+//     `pi --mode rpc --listen <path>` server (zero cold start per voice call).
+//   - Subprocess stdio (`SocketPath == ""`): launches `Command` (default "pi")
 //     with `--mode rpc`.
 type Config struct {
-	// SocketPath dials an existing `pig --mode rpc --listen <path>` Unix socket
+	// SocketPath dials an existing `pi --mode rpc --listen <path>` Unix socket
 	// when non-empty. Takes precedence over Command.
 	SocketPath string
 
-	// Command is the harness executable path or binary name (default "pig";
-	// also works with upstream "pi").
+	// Command is the harness executable path or binary name (default "pi").
 	Command string
 
 	// SessionDir optionally passes `--session-dir <path>` in subprocess mode
@@ -42,11 +41,11 @@ type Config struct {
 	SessionDir string
 
 	// ExtraArgs appends additional CLI flags before `--mode rpc` (e.g.
-	// "--piglet", "my-agent.yaml", "--approve").
+	// "--approve").
 	ExtraArgs []string
 
 	// Env appends additional KEY=VALUE environment entries for subprocess mode
-	// (e.g. "PIG_HOME=/custom/dir").
+	// (e.g. "PI_HOME=/custom/dir").
 	Env []string
 
 	// EventBuffer sizes the normalized Events() channel (default 256).
@@ -57,15 +56,15 @@ type Config struct {
 	CommandTimeout time.Duration
 }
 
-// Backend implements harness.Backend using PiG / Pi's headless JSONL RPC protocol.
+// Backend implements harness.Backend using Pi's headless JSONL RPC protocol.
 type Backend struct {
 	cfg Config
 }
 
-// NewBackend returns a new PiG/Pi JSONL RPC Backend.
+// NewBackend returns a new Pi JSONL RPC Backend.
 func NewBackend(cfg Config) *Backend {
 	if cfg.Command == "" {
-		cfg.Command = "pig"
+		cfg.Command = "pi"
 	}
 	if cfg.EventBuffer <= 0 {
 		cfg.EventBuffer = 256
@@ -76,7 +75,7 @@ func NewBackend(cfg Config) *Backend {
 	return &Backend{cfg: cfg}
 }
 
-// Open starts a PiG/Pi RPC subprocess or dials a `--listen` Unix socket and
+// Open starts a Pi RPC subprocess or dials a `--listen` Unix socket and
 // returns a live harness.Session.
 func (b *Backend) Open(ctx context.Context, opts harness.SessionOptions) (harness.Session, error) {
 	if b.cfg.SocketPath != "" {
@@ -89,7 +88,7 @@ func openSocket(ctx context.Context, cfg Config, opts harness.SessionOptions) (*
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "unix", cfg.SocketPath)
 	if err != nil {
-		return nil, fmt.Errorf("dial pig rpc socket %q: %w", cfg.SocketPath, err)
+		return nil, fmt.Errorf("dial pi rpc socket %q: %w", cfg.SocketPath, err)
 	}
 	sess := newSession(conn, conn, conn.Close, nil, cfg)
 	if err := configureOpenedSession(ctx, sess, opts); err != nil {
@@ -133,12 +132,12 @@ func openSubprocess(ctx context.Context, cfg Config, opts harness.SessionOptions
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, fmt.Errorf("pig rpc stdin pipe: %w", err)
+		return nil, fmt.Errorf("pi rpc stdin pipe: %w", err)
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		_ = stdin.Close()
-		return nil, fmt.Errorf("pig rpc stdout pipe: %w", err)
+		return nil, fmt.Errorf("pi rpc stdout pipe: %w", err)
 	}
 	if err := cmd.Start(); err != nil {
 		_ = stdin.Close()
@@ -187,7 +186,7 @@ func configureOpenedSession(ctx context.Context, sess *Session, opts harness.Ses
 	return nil
 }
 
-// Session implements harness.Session over any Pi/PiG JSONL RPC stream (stdio
+// Session implements harness.Session over any Pi JSONL RPC stream (stdio
 // pipes, Unix domain sockets, or in-memory test pipes).
 type Session struct {
 	reader     io.Reader
@@ -218,7 +217,7 @@ type wireResponse struct {
 	Data    json.RawMessage `json:"data,omitempty"`
 }
 
-// NewSessionFromIO wraps an arbitrary reader/writer pair speaking Pi/PiG
+// NewSessionFromIO wraps an arbitrary reader/writer pair speaking Pi
 // JSONL RPC. Useful for custom transports and deterministic unit tests.
 func NewSessionFromIO(r io.Reader, w io.Writer, closeFn func() error, cfg Config) *Session {
 	if cfg.EventBuffer <= 0 {
@@ -311,7 +310,7 @@ func (s *Session) call(ctx context.Context, payload map[string]any) (wireRespons
 			return wireResponse{}, errors.New("rpc stream closed before response")
 		}
 		if !resp.Success {
-			return resp, fmt.Errorf("pig rpc %s failed: %s", resp.Command, resp.Error)
+			return resp, fmt.Errorf("pi rpc %s failed: %s", resp.Command, resp.Error)
 		}
 		return resp, nil
 	case <-waitCtx.Done():
@@ -708,7 +707,7 @@ func decodeEvents(msgType string, raw []byte) []harness.Event {
 		}
 		return nil
 	case "message_end":
-		// PiG reports provider/credential errors on the finalized assistant
+		// Pi reports provider/credential errors on the finalized assistant
 		// message (`stopReason == "error"` + `errorMessage`) rather than failing
 		// the `prompt` command response. Surface those explicitly as EventError.
 		var m struct {

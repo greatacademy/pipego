@@ -16,20 +16,20 @@ import (
 	"text/tabwriter"
 	"time"
 
-	pigcoding "github.com/Pi-in-Go/PiG/coding"
-	pigcli "github.com/Pi-in-Go/PiG/coding/cli"
+	picoding "github.com/Pi-in-Go/PiG/coding"
+	picli "github.com/Pi-in-Go/PiG/coding/cli"
 	"github.com/spf13/cobra"
 
 	"github.com/greatacademy/pipego/harness"
-	pigdur "github.com/greatacademy/pipego/harness/pig/durable"
-	pigembed "github.com/greatacademy/pipego/harness/pig/embed"
-	pigrpc "github.com/greatacademy/pipego/harness/pig/rpc"
+	pidur "github.com/greatacademy/pipego/harness/pi/durable"
+	piembed "github.com/greatacademy/pipego/harness/pi/embed"
+	pirpc "github.com/greatacademy/pipego/harness/pi/rpc"
 	"github.com/greatacademy/pipego/rtvi"
 )
 
-// runPiGCLIMain is indirected so unit tests can verify argument and environment
-// wiring for `pipego agent pig` without invoking os.Exit.
-var runPiGCLIMain = pigcli.Main
+// runPiCLIMain is indirected so unit tests can verify argument and environment
+// wiring for `pipego agent pi` without invoking os.Exit.
+var runPiCLIMain = picli.Main
 
 func parseHarnessInterruptPolicy(raw string) (harness.InterruptPolicy, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
@@ -52,15 +52,15 @@ func splitHarnessModelSpec(spec string) (provider, model string) {
 	return "", spec
 }
 
-func agentAppHomeConfig(home PipeGoHome, inherit bool) pigembed.AppHomeConfig {
+func agentAppHomeConfig(home PipeGoHome, inherit bool) piembed.AppHomeConfig {
 	if inherit {
-		return pigembed.AppHomeConfig{
-			AppName:        "pipego",
-			EnvVar:         "PIG_HOME",
-			InheritPiGHome: true,
+		return piembed.AppHomeConfig{
+			AppName:       "pipego",
+			EnvVar:        "PI_HOME",
+			InheritPiHome: true,
 		}
 	}
-	return pigembed.AppHomeConfig{
+	return piembed.AppHomeConfig{
 		AppName:    "pipego",
 		HomeDir:    home.Root,
 		AgentDir:   home.AgentDir,
@@ -69,16 +69,16 @@ func agentAppHomeConfig(home PipeGoHome, inherit bool) pigembed.AppHomeConfig {
 	}
 }
 
-func resolveDurableStorage(appHome pigembed.AppHome, storeStr, pathOverride string, ephemeral bool) (pigdur.StorageKind, string) {
-	kind := pigdur.StorageKind(strings.ToLower(strings.TrimSpace(storeStr)))
+func resolveDurableStorage(appHome piembed.AppHome, storeStr, pathOverride string, ephemeral bool) (pidur.StorageKind, string) {
+	kind := pidur.StorageKind(strings.ToLower(strings.TrimSpace(storeStr)))
 	if ephemeral && kind == "" {
-		return pigdur.StorageMemory, ""
+		return pidur.StorageMemory, ""
 	}
 	if kind == "" {
-		kind = pigdur.StorageSQLite
+		kind = pidur.StorageSQLite
 	}
-	if kind == pigdur.StorageMemory {
-		return pigdur.StorageMemory, ""
+	if kind == pidur.StorageMemory {
+		return pidur.StorageMemory, ""
 	}
 	p := strings.TrimSpace(pathOverride)
 	if p != "" {
@@ -88,7 +88,7 @@ func resolveDurableStorage(appHome pigembed.AppHome, storeStr, pathOverride stri
 		return kind, p
 	}
 	durableRoot := filepath.Join(appHome.AgentDir, "durable")
-	if kind == pigdur.StorageJSONL {
+	if kind == pidur.StorageJSONL {
 		return kind, filepath.Join(durableRoot, "jsonl")
 	}
 	return kind, filepath.Join(durableRoot, "state.db")
@@ -100,45 +100,45 @@ func buildHarnessBackend(cfg BotConfig) (harness.Backend, func() error, error) {
 	switch kind {
 	case "", "none":
 		return nil, noop, nil
-	case "pig-embed", "embed":
+	case "pi-embed", "embed":
 		if _, err := parseHarnessInterruptPolicy(cfg.HarnessInterruptPolicy); err != nil {
 			return nil, noop, err
 		}
 		if m := strings.ToLower(strings.TrimSpace(cfg.HarnessMode)); m != "" && m != "inline" && m != "worker" {
 			return nil, noop, fmt.Errorf("unsupported harness_mode %q (choose inline or worker)", cfg.HarnessMode)
 		}
-		homeCfg := agentAppHomeConfig(cfg.Home, cfg.HarnessInheritPiGHome)
-		b := pigembed.NewBackend(pigembed.Config{
+		homeCfg := agentAppHomeConfig(cfg.Home, cfg.HarnessInheritPiHome)
+		b := piembed.NewBackend(piembed.Config{
 			Home:             homeCfg,
 			DefaultModelSpec: cfg.Model,
 		})
 		return b, b.Close, nil
-	case "pig-durable", "durable":
+	case "pi-durable", "durable":
 		if _, err := parseHarnessInterruptPolicy(cfg.HarnessInterruptPolicy); err != nil {
 			return nil, noop, err
 		}
 		if m := strings.ToLower(strings.TrimSpace(cfg.HarnessMode)); m != "" && m != "inline" && m != "worker" {
 			return nil, noop, fmt.Errorf("unsupported harness_mode %q (choose inline or worker)", cfg.HarnessMode)
 		}
-		appHome, err := pigembed.ResolveAppHome(agentAppHomeConfig(cfg.Home, cfg.HarnessInheritPiGHome))
+		appHome, err := piembed.ResolveAppHome(agentAppHomeConfig(cfg.Home, cfg.HarnessInheritPiHome))
 		if err != nil {
 			return nil, noop, err
 		}
 		storeKind, storePath := resolveDurableStorage(appHome, cfg.HarnessDurableStore, cfg.HarnessDurablePath, cfg.HarnessNoSession)
 		if cfg.HarnessNoSession {
-			storeKind = pigdur.StorageMemory
+			storeKind = pidur.StorageMemory
 			storePath = ""
 		}
-		b := pigdur.NewBackend(pigdur.Config{
+		b := pidur.NewBackend(pidur.Config{
 			StorageKind:      storeKind,
 			StoragePath:      storePath,
 			AgentDir:         appHome.AgentDir,
 			DefaultModelSpec: cfg.Model,
 			WorkDir:          cfg.HarnessWorkDir,
-			ApprovalPolicy:   pigdur.ApprovalPolicy(cfg.HarnessApprovalPolicy),
+			ApprovalPolicy:   pidur.ApprovalPolicy(cfg.HarnessApprovalPolicy),
 		})
 		return b, b.Close, nil
-	case "pig-rpc", "rpc":
+	case "pi-rpc", "rpc":
 		if _, err := parseHarnessInterruptPolicy(cfg.HarnessInterruptPolicy); err != nil {
 			return nil, noop, err
 		}
@@ -147,16 +147,16 @@ func buildHarnessBackend(cfg BotConfig) (harness.Backend, func() error, error) {
 		}
 		cmdName := strings.TrimSpace(cfg.HarnessRPCCommand)
 		if cmdName == "" {
-			cmdName = "pig"
+			cmdName = "pi"
 		}
-		b := pigrpc.NewBackend(pigrpc.Config{
+		b := pirpc.NewBackend(pirpc.Config{
 			SocketPath: strings.TrimSpace(cfg.HarnessRPCSocket),
 			Command:    cmdName,
 			SessionDir: cfg.Home.SessionsDir,
 		})
 		return b, noop, nil
 	default:
-		return nil, noop, fmt.Errorf("unsupported harness %q (choose none, pig-embed, pig-durable, or pig-rpc)", cfg.Harness)
+		return nil, noop, fmt.Errorf("unsupported harness %q (choose none, pi-embed, pi-durable, or pi-rpc)", cfg.Harness)
 	}
 }
 
@@ -181,42 +181,42 @@ func openHarnessSession(ctx context.Context, backend harness.Backend, cfg BotCon
 func attachHarnessRTVIBridge(rp *rtvi.Processor, sess harness.Session) {
 	var opts []harness.RTVIBridgeOption
 	switch s := sess.(type) {
-	case *pigembed.Session:
+	case *piembed.Session:
 		opts = append(opts, harness.WithSessionLister(s.ListSessions))
-	case *pigdur.Session:
+	case *pidur.Session:
 		opts = append(opts, harness.WithSessionLister(s.ListSessions))
 	}
 	harness.NewRTVIBridge(sess, opts...).Attach(rp, nil)
 }
 
-func resolveAgentAppHome(cmd *cobra.Command) (pigembed.AppHome, bool, error) {
+func resolveAgentAppHome(cmd *cobra.Command) (piembed.AppHome, bool, error) {
 	home, _, err := resolveCmdHome(cmd)
 	if err != nil {
-		return pigembed.AppHome{}, false, err
+		return piembed.AppHome{}, false, err
 	}
-	inherit := envBoolTrue("PIPEGO_HARNESS_INHERIT_PIG_HOME")
+	inherit := envBoolTrue("PIPEGO_HARNESS_INHERIT_PI_HOME")
 	if cmd != nil {
-		if f := cmd.Flags().Lookup("inherit-pig-home"); f != nil && f.Changed {
-			if b, bErr := cmd.Flags().GetBool("inherit-pig-home"); bErr == nil {
+		if f := cmd.Flags().Lookup("inherit-pi-home"); f != nil && f.Changed {
+			if b, bErr := cmd.Flags().GetBool("inherit-pi-home"); bErr == nil {
 				inherit = b
 			}
 		} else if p := cmd.Parent(); p != nil {
-			if pf := p.PersistentFlags().Lookup("inherit-pig-home"); pf != nil && pf.Changed {
-				if b, bErr := p.PersistentFlags().GetBool("inherit-pig-home"); bErr == nil {
+			if pf := p.PersistentFlags().Lookup("inherit-pi-home"); pf != nil && pf.Changed {
+				if b, bErr := p.PersistentFlags().GetBool("inherit-pi-home"); bErr == nil {
 					inherit = b
 				}
 			}
 		}
 	}
-	appHome, err := pigembed.ResolveAppHome(agentAppHomeConfig(home, inherit))
+	appHome, err := piembed.ResolveAppHome(agentAppHomeConfig(home, inherit))
 	return appHome, inherit, err
 }
 
-func newAgentModelRuntime(ctx context.Context, appHome pigembed.AppHome, refresh bool) (*pigcoding.ModelRuntime, error) {
+func newAgentModelRuntime(ctx context.Context, appHome piembed.AppHome, refresh bool) (*picoding.ModelRuntime, error) {
 	authPath := filepath.Join(appHome.AgentDir, "auth.json")
 	modelsPath := filepath.Join(appHome.AgentDir, "models.json")
 	modelsPathPtr := &modelsPath
-	return pigcoding.CreateModelRuntime(ctx, pigcoding.CreateModelRuntimeOptions{
+	return picoding.CreateModelRuntime(ctx, picoding.CreateModelRuntimeOptions{
 		AuthPath:        authPath,
 		ModelsPath:      &modelsPathPtr,
 		ModelsStorePath: filepath.Join(appHome.AgentDir, "models-store.json"),
@@ -235,9 +235,9 @@ func (w writerAuthOutput) Error(line string) { _, _ = fmt.Fprintln(w.err, line) 
 func newAgentCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "agent",
-		Short: "Manage embedded PiG agent credentials, sessions, and PiG CLI passthrough",
+		Short: "Manage embedded Pi agent credentials, sessions, durable approvals, and Pi CLI passthrough",
 	}
-	cmd.PersistentFlags().Bool("inherit-pig-home", false, "Use ~/.pig ($PIG_HOME) instead of $PIPEGO_HOME/agent (also PIPEGO_HARNESS_INHERIT_PIG_HOME=1)")
+	cmd.PersistentFlags().Bool("inherit-pi-home", false, "Use ~/.pi ($PI_HOME) instead of $PIPEGO_HOME/agent (also PIPEGO_HARNESS_INHERIT_PI_HOME=1)")
 
 	cmd.AddCommand(newAgentLoginCmd())
 	cmd.AddCommand(newAgentLogoutCmd())
@@ -246,7 +246,7 @@ func newAgentCmd() *cobra.Command {
 	cmd.AddCommand(newAgentApprovalsCmd())
 	cmd.AddCommand(newAgentResolveApprovalCmd("approve", true))
 	cmd.AddCommand(newAgentResolveApprovalCmd("deny", false))
-	cmd.AddCommand(newAgentPiGPassthroughCmd())
+	cmd.AddCommand(newAgentPiPassthroughCmd())
 	return cmd
 }
 
@@ -254,7 +254,7 @@ func newAgentLoginCmd() *cobra.Command {
 	var apiKey, noBrowser bool
 	cmd := &cobra.Command{
 		Use:   "login <provider>",
-		Short: "Authenticate an embedded PiG model provider (OAuth or API key) into $PIPEGO_HOME/agent/auth.json",
+		Short: "Authenticate an embedded Pi model provider (OAuth or API key) into $PIPEGO_HOME/agent/auth.json",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			appHome, _, err := resolveAgentAppHome(cmd)
@@ -270,7 +270,7 @@ func newAgentLoginCmd() *cobra.Command {
 
 			rt, err := newAgentModelRuntime(ctx, appHome, false)
 			if err != nil {
-				return fmt.Errorf("init pig model runtime: %w", err)
+				return fmt.Errorf("init pi model runtime: %w", err)
 			}
 			defer func() {
 				settleCtx, settleCancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -287,8 +287,8 @@ func newAgentLoginCmd() *cobra.Command {
 				loginArgs = append(loginArgs, "--no-browser")
 			}
 			cwd, _ := os.Getwd()
-			term := pigcli.CreateProcessLoginTerminal(cancel)
-			code := pigcli.RunAuthLogin(ctx, loginArgs, pigcli.AuthLoginOptions{
+			term := picli.CreateProcessLoginTerminal(cancel)
+			code := picli.RunAuthLogin(ctx, loginArgs, picli.AuthLoginOptions{
 				ModelRuntime: rt,
 				Terminal:     term,
 				AgentDir:     appHome.AgentDir,
@@ -317,7 +317,7 @@ func newAgentLogoutCmd() *cobra.Command {
 			}
 			rt, err := newAgentModelRuntime(cmd.Context(), appHome, false)
 			if err != nil {
-				return fmt.Errorf("init pig model runtime: %w", err)
+				return fmt.Errorf("init pi model runtime: %w", err)
 			}
 			defer func() {
 				settleCtx, settleCancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -326,7 +326,7 @@ func newAgentLogoutCmd() *cobra.Command {
 				rt.Close()
 			}()
 
-			code := pigcli.RunAuthLogout(cmd.Context(), args, pigcli.AuthLogoutOptions{
+			code := picli.RunAuthLogout(cmd.Context(), args, picli.AuthLogoutOptions{
 				ModelRuntime: rt,
 				Terminal:     writerAuthOutput{out: cmd.OutOrStdout(), err: cmd.ErrOrStderr()},
 			})
@@ -351,7 +351,7 @@ func newAgentAuthCmd() *cobra.Command {
 	var asJSON, allProviders bool
 	cmd := &cobra.Command{
 		Use:   "auth",
-		Short: "Inspect configured and stored PiG provider credentials under $PIPEGO_HOME/agent",
+		Short: "Inspect configured and stored Pi provider credentials under $PIPEGO_HOME/agent",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			appHome, _, err := resolveAgentAppHome(cmd)
 			if err != nil {
@@ -359,7 +359,7 @@ func newAgentAuthCmd() *cobra.Command {
 			}
 			rt, err := newAgentModelRuntime(cmd.Context(), appHome, false)
 			if err != nil {
-				return fmt.Errorf("init pig model runtime: %w", err)
+				return fmt.Errorf("init pi model runtime: %w", err)
 			}
 			defer rt.Close()
 
@@ -442,8 +442,8 @@ func newAgentAuthCmd() *cobra.Command {
 	return cmd
 }
 
-func durableStoreExists(kind pigdur.StorageKind, path string) bool {
-	if kind == pigdur.StorageMemory || strings.TrimSpace(path) == "" {
+func durableStoreExists(kind pidur.StorageKind, path string) bool {
+	if kind == pidur.StorageMemory || strings.TrimSpace(path) == "" {
 		return false
 	}
 	_, err := os.Stat(path)
@@ -455,7 +455,7 @@ func newAgentSessionsCmd() *cobra.Command {
 	var source, durableStore, durablePath string
 	cmd := &cobra.Command{
 		Use:   "sessions",
-		Short: "List persisted PiG agent sessions (embed JSONL and/or durable store)",
+		Short: "List persisted Pi agent sessions (embed JSONL and/or durable store)",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			appHome, _, err := resolveAgentAppHome(cmd)
 			if err != nil {
@@ -467,7 +467,7 @@ func newAgentSessionsCmd() *cobra.Command {
 			}
 			var sessions []harness.SessionSummary
 			if src == "all" || src == "embed" {
-				embedSessions, sErr := pigembed.ListSessions(appHome.SessionDir)
+				embedSessions, sErr := piembed.ListSessions(appHome.SessionDir)
 				if sErr != nil && !errors.Is(sErr, os.ErrNotExist) {
 					return sErr
 				}
@@ -476,7 +476,7 @@ func newAgentSessionsCmd() *cobra.Command {
 			if src == "all" || src == "durable" {
 				sk, sp := resolveDurableStorage(appHome, durableStore, durablePath, false)
 				if durableStoreExists(sk, sp) {
-					db := pigdur.NewBackend(pigdur.Config{
+					db := pidur.NewBackend(pidur.Config{
 						StorageKind:               sk,
 						StoragePath:               sp,
 						AgentDir:                  appHome.AgentDir,
@@ -538,9 +538,9 @@ func newAgentApprovalsCmd() *cobra.Command {
 				return err
 			}
 			sk, sp := resolveDurableStorage(appHome, durableStore, durablePath, false)
-			pending := []pigdur.PendingApproval{}
+			pending := []pidur.PendingApproval{}
 			if durableStoreExists(sk, sp) {
-				db := pigdur.NewBackend(pigdur.Config{
+				db := pidur.NewBackend(pidur.Config{
 					StorageKind:               sk,
 					StoragePath:               sp,
 					AgentDir:                  appHome.AgentDir,
@@ -598,11 +598,11 @@ func newAgentResolveApprovalCmd(use string, allow bool) *cobra.Command {
 			if !durableStoreExists(sk, sp) {
 				return fmt.Errorf("durable store %q does not exist", sp)
 			}
-			db := pigdur.NewBackend(pigdur.Config{
+			db := pidur.NewBackend(pidur.Config{
 				StorageKind:    sk,
 				StoragePath:    sp,
 				AgentDir:       appHome.AgentDir,
-				ApprovalPolicy: pigdur.ApprovalRisky,
+				ApprovalPolicy: pidur.ApprovalRisky,
 			})
 			defer func() { _ = db.Close() }()
 
@@ -619,8 +619,8 @@ func newAgentResolveApprovalCmd(use string, allow bool) *cobra.Command {
 	return cmd
 }
 
-func preparePiGPassthroughArgs(args []string, appHome pigembed.AppHome, inheritPiGHome bool) []string {
-	if inheritPiGHome {
+func preparePiPassthroughArgs(args []string, appHome piembed.AppHome, inheritPiHome bool) []string {
+	if inheritPiHome {
 		return append([]string(nil), args...)
 	}
 	for _, a := range args {
@@ -639,7 +639,7 @@ func preparePiGPassthroughArgs(args []string, appHome pigembed.AppHome, inheritP
 
 // stripLeadingPipeGoFlags peels PipeGo root/agent persistent flags that Cobra
 // leaves in args when a leaf command sets DisableFlagParsing=true (e.g.
-// `pipego --home /dir agent --inherit-pig-home pig models --json`).
+// `pipego --home /dir agent --inherit-pi-home pi models --json`).
 func stripLeadingPipeGoFlags(args []string) (homeFlag string, inherit bool, inheritSet bool, rest []string) {
 	i := 0
 	for i < len(args) {
@@ -658,12 +658,12 @@ func stripLeadingPipeGoFlags(args []string) (homeFlag string, inherit bool, inhe
 			i++
 		case strings.HasPrefix(a, "--no-global-config="):
 			i++
-		case a == "--inherit-pig-home":
+		case a == "--inherit-pi-home":
 			inherit = true
 			inheritSet = true
 			i++
-		case strings.HasPrefix(a, "--inherit-pig-home="):
-			if b, err := strconv.ParseBool(strings.TrimPrefix(a, "--inherit-pig-home=")); err == nil {
+		case strings.HasPrefix(a, "--inherit-pi-home="):
+			if b, err := strconv.ParseBool(strings.TrimPrefix(a, "--inherit-pi-home=")); err == nil {
 				inherit = b
 				inheritSet = true
 			}
@@ -676,38 +676,45 @@ func stripLeadingPipeGoFlags(args []string) (homeFlag string, inherit bool, inhe
 	return homeFlag, inherit, inheritSet, rest
 }
 
-func newAgentPiGPassthroughCmd() *cobra.Command {
+func newAgentPiPassthroughCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:                "pig [args...]",
-		Short:              "Pass through any command directly to the embedded PiG CLI scoped to $PIPEGO_HOME/agent",
+		Use:                "pi [args...]",
+		Short:              "Pass through any command directly to the embedded Pi CLI scoped to $PIPEGO_HOME/agent",
 		DisableFlagParsing: true,
 		RunE: func(_ *cobra.Command, args []string) error {
-			homeFlag, inheritFlag, inheritSet, pigArgs := stripLeadingPipeGoFlags(args)
+			homeFlag, inheritFlag, inheritSet, piArgs := stripLeadingPipeGoFlags(args)
 			home, err := ResolveHome(homeFlag)
 			if err != nil {
 				return err
 			}
-			inherit := envBoolTrue("PIPEGO_HARNESS_INHERIT_PIG_HOME")
+			inherit := envBoolTrue("PIPEGO_HARNESS_INHERIT_PI_HOME")
 			if inheritSet {
 				inherit = inheritFlag
 			}
-			appHome, err := pigembed.ResolveAppHome(agentAppHomeConfig(home, inherit))
+			appHome, err := piembed.ResolveAppHome(agentAppHomeConfig(home, inherit))
 			if err != nil {
 				return err
 			}
 			if !inherit {
-				prevHome, hadPrev := os.LookupEnv("PIG_HOME")
+				prevPiHome, hadPiHome := os.LookupEnv("PI_HOME")
+				prevPIGHome, hadPIGHome := os.LookupEnv("PIG_HOME")
+				_ = os.Setenv("PI_HOME", appHome.RootDir)
 				_ = os.Setenv("PIG_HOME", appHome.RootDir)
 				defer func() {
-					if hadPrev {
-						_ = os.Setenv("PIG_HOME", prevHome)
+					if hadPiHome {
+						_ = os.Setenv("PI_HOME", prevPiHome)
+					} else {
+						_ = os.Unsetenv("PI_HOME")
+					}
+					if hadPIGHome {
+						_ = os.Setenv("PIG_HOME", prevPIGHome)
 					} else {
 						_ = os.Unsetenv("PIG_HOME")
 					}
 				}()
 			}
-			finalArgs := preparePiGPassthroughArgs(pigArgs, appHome, inherit)
-			runPiGCLIMain(finalArgs, nil)
+			finalArgs := preparePiPassthroughArgs(piArgs, appHome, inherit)
+			runPiCLIMain(finalArgs, nil)
 			return nil
 		},
 	}

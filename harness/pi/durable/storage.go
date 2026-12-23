@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	pigdurable "github.com/Pi-in-Go/PiG/durable"
-	pigstorage "github.com/Pi-in-Go/PiG/durable/storage"
-	pigjsonl "github.com/Pi-in-Go/PiG/durable/storage/jsonl"
+	pidurable "github.com/Pi-in-Go/PiG/durable"
+	pistorage "github.com/Pi-in-Go/PiG/durable/storage"
+	pijsonl "github.com/Pi-in-Go/PiG/durable/storage/jsonl"
 	jsonlnode "github.com/Pi-in-Go/PiG/durable/storage/jsonl/node"
 	sqlitenode "github.com/Pi-in-Go/PiG/durable/storage/sqlite/node"
 )
@@ -36,11 +36,11 @@ func normalizeStorageKind(kind StorageKind) (StorageKind, error) {
 	case StorageMemory:
 		return StorageMemory, nil
 	default:
-		return "", fmt.Errorf("harness/pig/durable: unsupported storage kind %q (choose sqlite, jsonl, or memory)", kind)
+		return "", fmt.Errorf("harness/pi/durable: unsupported storage kind %q (choose sqlite, jsonl, or memory)", kind)
 	}
 }
 
-func openStorage(ctx context.Context, kind StorageKind, path string, readOnly bool) (pigdurable.Storage, error) {
+func openStorage(ctx context.Context, kind StorageKind, path string, readOnly bool) (pidurable.Storage, error) {
 	norm, err := normalizeStorageKind(kind)
 	if err != nil {
 		return nil, err
@@ -48,18 +48,18 @@ func openStorage(ctx context.Context, kind StorageKind, path string, readOnly bo
 
 	switch norm {
 	case StorageMemory:
-		return pigstorage.NewMemoryStorage(), nil
+		return pistorage.NewMemoryStorage(), nil
 
 	case StorageJSONL:
 		if strings.TrimSpace(path) == "" {
-			return nil, fmt.Errorf("harness/pig/durable: StoragePath is required for jsonl storage")
+			return nil, fmt.Errorf("harness/pi/durable: StoragePath is required for jsonl storage")
 		}
 		if !readOnly {
 			if err := os.MkdirAll(path, 0o700); err != nil {
 				return nil, fmt.Errorf("create durable jsonl dir %q: %w", path, err)
 			}
 		}
-		st, err := jsonlnode.OpenNodeJsonlStorage(ctx, path, pigjsonl.JsonlStorageOptions{
+		st, err := jsonlnode.OpenNodeJsonlStorage(ctx, path, pijsonl.JsonlStorageOptions{
 			ReadOnly: readOnly,
 		})
 		if err != nil {
@@ -69,7 +69,7 @@ func openStorage(ctx context.Context, kind StorageKind, path string, readOnly bo
 
 	case StorageSQLite:
 		if strings.TrimSpace(path) == "" {
-			return nil, fmt.Errorf("harness/pig/durable: StoragePath is required for sqlite storage")
+			return nil, fmt.Errorf("harness/pi/durable: StoragePath is required for sqlite storage")
 		}
 		if !readOnly {
 			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -87,6 +87,6 @@ func openStorage(ctx context.Context, kind StorageKind, path string, readOnly bo
 		return st, nil
 
 	default:
-		return nil, fmt.Errorf("harness/pig/durable: unsupported storage kind %q", norm)
+		return nil, fmt.Errorf("harness/pi/durable: unsupported storage kind %q", norm)
 	}
 }

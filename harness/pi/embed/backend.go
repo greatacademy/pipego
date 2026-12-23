@@ -14,41 +14,41 @@ import (
 
 	"github.com/Pi-in-Go/PiG/agent"
 	"github.com/Pi-in-Go/PiG/ai"
-	pigcoding "github.com/Pi-in-Go/PiG/coding"
+	picoding "github.com/Pi-in-Go/PiG/coding"
 	"github.com/Pi-in-Go/PiG/coding/extension"
 
 	"github.com/greatacademy/pipego/harness"
 )
 
-// Config configures the in-process embedded PiG Backend.
+// Config configures the in-process embedded Pi Backend.
 type Config struct {
 	// Home configures the isolated monolithic application home directory
-	// (AgentDir, SessionDir, CacheDir). By default (InheritPiGHome == false),
-	// embedded apps never touch `~/.pig`.
+	// (AgentDir, SessionDir, CacheDir). By default (InheritPiHome == false),
+	// embedded apps never touch `~/.pi`.
 	Home AppHomeConfig
 
-	// ModelRuntime optionally supplies a caller-owned PiG ModelRuntime to share
+	// ModelRuntime optionally supplies a caller-owned Pi ModelRuntime to share
 	// across sessions. When nil, Backend lazily initializes and owns one shared
 	// ModelRuntime bound to Home.AgentDir so concurrent sessions reuse auth.json,
 	// OAuth token refresh coordination, and cached model catalogs without races.
 	// Call Backend.Close when shutting down to settle credential writes and
 	// release the owned runtime.
-	ModelRuntime *pigcoding.ModelRuntime
+	ModelRuntime *picoding.ModelRuntime
 
 	// Model optionally provides a pre-built *ai.Model (useful for custom
 	// providers or local OpenAI-compatible endpoints). When nil, Open resolves
-	// `Provider/Model` via PiG's BuildModel against AgentDir's models.json/auth.json.
+	// `Provider/Model` via Pi's BuildModel against AgentDir's models.json/auth.json.
 	Model *ai.Model
 
 	// DefaultModelSpec optionally sets a default `"provider/model"` spec when
 	// neither Config.Model nor SessionOptions.Model is supplied.
 	DefaultModelSpec string
 
-	// InMemorySettings keeps PiG settings purely in memory (no settings.json I/O).
+	// InMemorySettings keeps Pi settings purely in memory (no settings.json I/O).
 	InMemorySettings bool
 
-	// ProjectTrusted controls whether project-local `.pig/settings.json` under
-	// WorkDir is loaded. Nil preserves PiG's SDK default.
+	// ProjectTrusted controls whether project-local `.pi/settings.json` under
+	// WorkDir is loaded. Nil preserves Pi's SDK default.
 	ProjectTrusted *bool
 
 	// Extensions pre-loads in-process Go extensions into the Runtime.
@@ -60,7 +60,7 @@ type Config struct {
 	// BeforeToolCall hooks run before each tool call and may block or audit it.
 	BeforeToolCall []agent.BeforeToolCallHook
 
-	// AllowedTools / ExcludedTools / NoTools / SkipBuiltinTools mirror PiG's
+	// AllowedTools / ExcludedTools / NoTools / SkipBuiltinTools mirror Pi's
 	// SessionStartOptions tool controls.
 	AllowedTools     map[string]struct{}
 	ExcludedTools    map[string]struct{}
@@ -71,7 +71,7 @@ type Config struct {
 	EventBuffer int
 }
 
-// Backend implements harness.Backend by embedding PiG's coding Runtime
+// Backend implements harness.Backend by embedding Pi's coding Runtime
 // directly inside the Go process. Concurrent sessions opened from the same
 // Backend share a single ModelRuntime (auth storage, OAuth token refresh, and
 // model catalog) while keeping WorkDir, conversation history, settings,
@@ -81,11 +81,11 @@ type Backend struct {
 
 	mu            sync.Mutex
 	closed        bool
-	sharedModelRT *pigcoding.ModelRuntime
+	sharedModelRT *picoding.ModelRuntime
 	ownedModelRT  bool
 }
 
-// NewBackend creates a new in-process embedded PiG Backend.
+// NewBackend creates a new in-process embedded Pi Backend.
 func NewBackend(cfg Config) *Backend {
 	if cfg.EventBuffer <= 0 {
 		cfg.EventBuffer = 256
@@ -93,10 +93,10 @@ func NewBackend(cfg Config) *Backend {
 	return &Backend{cfg: cfg}
 }
 
-// ModelRuntime returns the shared PiG ModelRuntime currently bound to this
+// ModelRuntime returns the shared Pi ModelRuntime currently bound to this
 // Backend, or nil if no session has been opened yet and no external runtime
 // was supplied via Config.ModelRuntime.
-func (b *Backend) ModelRuntime() *pigcoding.ModelRuntime {
+func (b *Backend) ModelRuntime() *picoding.ModelRuntime {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.cfg.ModelRuntime != nil {
@@ -137,12 +137,12 @@ func (b *Backend) CloseContext(ctx context.Context) error {
 	return nil
 }
 
-func (b *Backend) getOrInitModelRuntime(ctx context.Context, home AppHome) (*pigcoding.ModelRuntime, error) {
+func (b *Backend) getOrInitModelRuntime(ctx context.Context, home AppHome) (*picoding.ModelRuntime, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
 	if b.closed {
-		return nil, errors.New("harness/pig/embed: backend closed")
+		return nil, errors.New("harness/pi/embed: backend closed")
 	}
 	if b.cfg.ModelRuntime != nil {
 		return b.cfg.ModelRuntime, nil
@@ -157,13 +157,13 @@ func (b *Backend) getOrInitModelRuntime(ctx context.Context, home AppHome) (*pig
 	authPath := filepath.Join(home.AgentDir, "auth.json")
 	modelsPath := filepath.Join(home.AgentDir, "models.json")
 	modelsPathPtr := &modelsPath
-	rt, err := pigcoding.CreateModelRuntime(context.WithoutCancel(ctx), pigcoding.CreateModelRuntimeOptions{
+	rt, err := picoding.CreateModelRuntime(context.WithoutCancel(ctx), picoding.CreateModelRuntimeOptions{
 		AuthPath:        authPath,
 		ModelsPath:      &modelsPathPtr,
 		ModelsStorePath: filepath.Join(home.AgentDir, "models-store.json"),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("create shared pig model runtime: %w", err)
+		return nil, fmt.Errorf("create shared pi model runtime: %w", err)
 	}
 	b.sharedModelRT = rt
 	b.ownedModelRT = true
@@ -171,8 +171,8 @@ func (b *Backend) getOrInitModelRuntime(ctx context.Context, home AppHome) (*pig
 }
 
 // Open resolves the isolated AppHome, acquires the Backend's shared
-// ModelRuntime, creates per-session PiG Services + Runtime + Session, binds
-// the interactive UIContext bridge, and subscribes to PiG's event stream.
+// ModelRuntime, creates per-session Pi Services + Runtime + Session, binds
+// the interactive UIContext bridge, and subscribes to Pi's event stream.
 func (b *Backend) Open(ctx context.Context, opts harness.SessionOptions) (harness.Session, error) {
 	home, err := ResolveAppHome(b.cfg.Home)
 	if err != nil {
@@ -197,38 +197,38 @@ func (b *Backend) Open(ctx context.Context, opts harness.SessionOptions) (harnes
 		}
 	}
 
-	svcOpts := pigcoding.CreateAgentSessionServicesOptions{
+	svcOpts := picoding.CreateAgentSessionServicesOptions{
 		CWD:            workDir,
 		AgentDir:       home.AgentDir,
 		ProjectTrusted: b.cfg.ProjectTrusted,
 		ModelRuntime:   modelRT,
 	}
 	if b.cfg.InMemorySettings {
-		svcOpts.SettingsManager = pigcoding.NewInMemorySettingsManager(pigcoding.Settings{})
+		svcOpts.SettingsManager = picoding.NewInMemorySettingsManager(picoding.Settings{})
 	}
 
-	var memMgr *pigcoding.SessionManager
+	var memMgr *picoding.SessionManager
 	if opts.NoSession {
-		memMgr, err = pigcoding.NewInMemorySessionManager(workDir)
+		memMgr, err = picoding.NewInMemorySessionManager(workDir)
 		if err != nil {
 			return nil, fmt.Errorf("create in-memory session manager: %w", err)
 		}
 		svcOpts.SessionManager = memMgr
 	}
 
-	svcs, err := pigcoding.CreateAgentSessionServices(svcOpts)
+	svcs, err := picoding.CreateAgentSessionServices(svcOpts)
 	if err != nil {
-		return nil, fmt.Errorf("create pig services: %w", err)
+		return nil, fmt.Errorf("create pi services: %w", err)
 	}
 
-	rt, err := pigcoding.NewRuntime(pigcoding.RuntimeOptions{
+	rt, err := picoding.NewRuntime(picoding.RuntimeOptions{
 		Services:      svcs,
 		NewExtensions: b.cfg.Extensions,
 		AbortContext:  ctx,
 	})
 	if err != nil {
 		svcs.Close()
-		return nil, fmt.Errorf("create pig runtime: %w", err)
+		return nil, fmt.Errorf("create pi runtime: %w", err)
 	}
 
 	model := b.cfg.Model
@@ -237,17 +237,17 @@ func (b *Backend) Open(ctx context.Context, opts harness.SessionOptions) (harnes
 		if spec == "" {
 			_ = rt.Close()
 			svcs.Close()
-			return nil, errors.New("harness/pig/embed: Model or Provider/Model spec is required")
+			return nil, errors.New("harness/pi/embed: Model or Provider/Model spec is required")
 		}
-		model, err = pigcoding.BuildModel(spec, svcs)
+		model, err = picoding.BuildModel(spec, svcs)
 		if err != nil {
 			_ = rt.Close()
 			svcs.Close()
-			return nil, fmt.Errorf("build pig model %q: %w", spec, err)
+			return nil, fmt.Errorf("build pi model %q: %w", spec, err)
 		}
 	}
 
-	startOpts := pigcoding.SessionStartOptions{
+	startOpts := picoding.SessionStartOptions{
 		SessionManager:   memMgr,
 		Model:            model,
 		ThinkingLevel:    ai.ModelThinkingLevel(opts.ThinkingLevel),
@@ -263,45 +263,45 @@ func (b *Backend) Open(ctx context.Context, opts harness.SessionOptions) (harnes
 		NoSession:        opts.NoSession,
 	}
 
-	pigSess, err := rt.New(startOpts)
+	piSess, err := rt.New(startOpts)
 	if err != nil {
 		_ = rt.Close()
 		svcs.Close()
-		return nil, fmt.Errorf("create pig session: %w", err)
+		return nil, fmt.Errorf("create pi session: %w", err)
 	}
 	if opts.SessionName != "" {
-		_ = pigSess.SetSessionName(opts.SessionName)
+		_ = piSess.SetSessionName(opts.SessionName)
 	}
 
 	s := &Session{
 		home:   home,
 		svcs:   svcs,
 		rt:     rt,
-		sess:   pigSess,
+		sess:   piSess,
 		events: make(chan harness.Event, b.cfg.EventBuffer),
 		closed: make(chan struct{}),
 	}
 	s.ui = newUIBridge(s.emitEvent)
-	if err := pigSess.BindExtensions(ctx, pigcoding.ExtensionBindings{
+	if err := piSess.BindExtensions(ctx, picoding.ExtensionBindings{
 		UIContext: s.ui,
 		Mode:      extension.ModeRPC,
 	}); err != nil {
-		_ = pigSess.Close()
+		_ = piSess.Close()
 		_ = rt.Close()
 		svcs.Close()
-		return nil, fmt.Errorf("bind pig extensions: %w", err)
+		return nil, fmt.Errorf("bind pi extensions: %w", err)
 	}
 
-	s.unsubscribe = pigSess.Subscribe(s.onPiGEvent)
+	s.unsubscribe = piSess.Subscribe(s.onPiEvent)
 	return s, nil
 }
 
-// Session implements harness.Session over an in-process PiG coding.Session.
+// Session implements harness.Session over an in-process Pi coding.Session.
 type Session struct {
 	home        AppHome
-	svcs        *pigcoding.AgentSessionServices
-	rt          *pigcoding.Runtime
-	sess        *pigcoding.Session
+	svcs        *picoding.AgentSessionServices
+	rt          *picoding.Runtime
+	sess        *picoding.Session
 	ui          *uiBridge
 	unsubscribe func()
 
@@ -322,44 +322,44 @@ func (s *Session) ListSessions(_ context.Context) ([]harness.SessionSummary, err
 	return ListSessions(s.home.SessionDir)
 }
 
-// PiGSession exposes the underlying in-process *pigcoding.Session for advanced
+// PiSession exposes the underlying in-process *picoding.Session for advanced
 // host integration (e.g. direct tree inspection or HTML export).
-func (s *Session) PiGSession() *pigcoding.Session { return s.sess }
+func (s *Session) PiSession() *picoding.Session { return s.sess }
 
-// ModelRuntime exposes the PiG ModelRuntime backing this session (shared across
+// ModelRuntime exposes the Pi ModelRuntime backing this session (shared across
 // concurrent sessions opened from the same Backend).
-func (s *Session) ModelRuntime() *pigcoding.ModelRuntime { return s.svcs.ModelRuntime() }
+func (s *Session) ModelRuntime() *picoding.ModelRuntime { return s.svcs.ModelRuntime() }
 
-// UIContext exposes the interactive UIContext bridge bound to PiG extensions.
+// UIContext exposes the interactive UIContext bridge bound to Pi extensions.
 func (s *Session) UIContext() extension.UIContext { return s.ui }
 
 // Events returns the normalized harness event stream.
 func (s *Session) Events() <-chan harness.Event { return s.events }
 
-// Prompt dispatches a user prompt asynchronously onto the embedded PiG session.
+// Prompt dispatches a user prompt asynchronously onto the embedded Pi session.
 // Streaming deltas and completion arrive on Events() ending with EventAgentSettled.
 func (s *Session) Prompt(ctx context.Context, text string, opts *harness.PromptOptions) error {
 	select {
 	case <-s.closed:
-		return errors.New("embedded pig session closed")
+		return errors.New("embedded pi session closed")
 	default:
 	}
 
-	var pigOpts *pigcoding.PromptOptions
+	var piOpts *picoding.PromptOptions
 	if opts != nil {
-		pigOpts = &pigcoding.PromptOptions{
-			Images: encodePiGImages(opts.Images),
+		piOpts = &picoding.PromptOptions{
+			Images: encodePiImages(opts.Images),
 		}
 		switch opts.StreamingBehavior {
 		case harness.StreamingSteer:
-			pigOpts.StreamingBehavior = extension.DeliverAsSteer
+			piOpts.StreamingBehavior = extension.DeliverAsSteer
 		case harness.StreamingFollowUp:
-			pigOpts.StreamingBehavior = extension.DeliverAsFollowUp
+			piOpts.StreamingBehavior = extension.DeliverAsFollowUp
 		}
 	}
 
-	if s.sess.IsStreaming() && (pigOpts == nil || pigOpts.StreamingBehavior == "") {
-		return errors.New("embedded pig session is already streaming; specify StreamingSteer or StreamingFollowUp")
+	if s.sess.IsStreaming() && (piOpts == nil || piOpts.StreamingBehavior == "") {
+		return errors.New("embedded pi session is already streaming; specify StreamingSteer or StreamingFollowUp")
 	}
 
 	promptCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
@@ -376,7 +376,7 @@ func (s *Session) Prompt(ctx context.Context, text string, opts *harness.PromptO
 	case <-s.closed:
 		s.promptMu.Unlock()
 		cancel()
-		return errors.New("embedded pig session closed")
+		return errors.New("embedded pi session closed")
 	default:
 		s.promptWg.Add(1)
 	}
@@ -386,8 +386,8 @@ func (s *Session) Prompt(ctx context.Context, text string, opts *harness.PromptO
 		defer s.promptWg.Done()
 		defer cancel()
 		var err error
-		if pigOpts != nil {
-			err = s.sess.Prompt(promptCtx, text, pigOpts)
+		if piOpts != nil {
+			err = s.sess.Prompt(promptCtx, text, piOpts)
 		} else {
 			err = s.sess.Prompt(promptCtx, text)
 		}
@@ -398,19 +398,19 @@ func (s *Session) Prompt(ctx context.Context, text string, opts *harness.PromptO
 	return nil
 }
 
-// Steer queues a mid-turn steering message into the active PiG run.
+// Steer queues a mid-turn steering message into the active Pi run.
 func (s *Session) Steer(ctx context.Context, text string, images []harness.ImageInput) error {
-	_, err := s.sess.Steer(ctx, text, encodePiGImages(images), nil)
+	_, err := s.sess.Steer(ctx, text, encodePiImages(images), nil)
 	return err
 }
 
-// FollowUp queues a message to run once the active PiG turn settles.
+// FollowUp queues a message to run once the active Pi turn settles.
 func (s *Session) FollowUp(ctx context.Context, text string, images []harness.ImageInput) error {
-	_, err := s.sess.FollowUp(ctx, text, encodePiGImages(images), nil)
+	_, err := s.sess.FollowUp(ctx, text, encodePiImages(images), nil)
 	return err
 }
 
-// Abort cancels the currently active PiG turn.
+// Abort cancels the currently active Pi turn.
 func (s *Session) Abort(ctx context.Context) error {
 	return s.sess.Abort(ctx)
 }
@@ -420,7 +420,7 @@ func (s *Session) RespondUI(_ context.Context, resp harness.UIResponse) error {
 	return s.ui.Respond(resp)
 }
 
-// State snapshots the live PiG session state.
+// State snapshots the live Pi session state.
 func (s *Session) State(_ context.Context) (harness.SessionState, error) {
 	st := harness.SessionState{
 		SessionID:           s.sess.ID(),
@@ -471,7 +471,7 @@ func (s *Session) Stats(_ context.Context) (harness.SessionStats, error) {
 	return out, nil
 }
 
-// Compact runs PiG context compaction and returns the summary.
+// Compact runs Pi context compaction and returns the summary.
 func (s *Session) Compact(ctx context.Context, instructions string) (string, error) {
 	res, err := s.sess.Compact(ctx, instructions)
 	if err != nil {
@@ -483,10 +483,10 @@ func (s *Session) Compact(ctx context.Context, instructions string) (string, err
 	return res.Summary, nil
 }
 
-// SetModel resolves `"provider/modelID"` through PiG's registry and activates it.
+// SetModel resolves `"provider/modelID"` through Pi's registry and activates it.
 func (s *Session) SetModel(_ context.Context, provider, modelID string) error {
 	spec := modelSpec(provider, modelID, "")
-	m, err := pigcoding.BuildModel(spec, s.svcs)
+	m, err := picoding.BuildModel(spec, s.svcs)
 	if err != nil {
 		return fmt.Errorf("build model %q: %w", spec, err)
 	}
@@ -508,7 +508,7 @@ func (s *Session) SwitchSession(_ context.Context, sessionPath string) error {
 	return s.sess.SwitchSession(sessionPath)
 }
 
-// Close aborts any active run, unsubscribes, and releases PiG Session, Runtime,
+// Close aborts any active run, unsubscribes, and releases Pi Session, Runtime,
 // and Services resources cleanly.
 func (s *Session) Close() error {
 	var firstErr error
@@ -549,7 +549,7 @@ func (s *Session) emitEvent(ev harness.Event) {
 	}
 }
 
-func (s *Session) onPiGEvent(raw agent.AgentEvent) {
+func (s *Session) onPiEvent(raw agent.AgentEvent) {
 	sid := s.sess.ID()
 	switch ev := raw.(type) {
 	case agent.AgentStartEvent:
@@ -636,7 +636,7 @@ func (s *Session) onPiGEvent(raw agent.AgentEvent) {
 	}
 }
 
-func encodePiGImages(images []harness.ImageInput) []ai.ImageContent {
+func encodePiImages(images []harness.ImageInput) []ai.ImageContent {
 	if len(images) == 0 {
 		return nil
 	}

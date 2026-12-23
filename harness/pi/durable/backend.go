@@ -16,8 +16,8 @@ import (
 
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/chord"
-	pigcoding "github.com/Pi-in-Go/PiG/coding"
-	pigdurable "github.com/Pi-in-Go/PiG/durable"
+	picoding "github.com/Pi-in-Go/PiG/coding"
+	pidurable "github.com/Pi-in-Go/PiG/durable"
 	durableenv "github.com/Pi-in-Go/PiG/durable/env"
 	envnode "github.com/Pi-in-Go/PiG/durable/env/node"
 	durableharness "github.com/Pi-in-Go/PiG/durable/harness"
@@ -26,7 +26,7 @@ import (
 	"github.com/greatacademy/pipego/harness"
 )
 
-// Config configures an in-process PiG Durable Backend.
+// Config configures an in-process Pi Durable Backend.
 type Config struct {
 	// StorageKind selects sqlite (default, pure-Go modernc.org/sqlite), jsonl, or memory.
 	StorageKind StorageKind
@@ -36,13 +36,13 @@ type Config struct {
 	StoragePath string
 
 	// AgentDir points to the directory holding shared auth.json and models.json
-	// (e.g. $PIPEGO_HOME/agent). Used to construct a shared PiG ModelRuntime when
+	// (e.g. $PIPEGO_HOME/agent). Used to construct a shared Pi ModelRuntime when
 	// Models is nil.
 	AgentDir string
 
 	// Models optionally supplies a caller-owned durable.Models implementation
-	// (such as *ai.Models or *pigcoding.ModelRuntime). Takes precedence over AgentDir.
-	Models pigdurable.Models
+	// (such as *ai.Models or *picoding.ModelRuntime). Takes precedence over AgentDir.
+	Models pidurable.Models
 
 	// DefaultModelSpec sets a fallback "provider/model" spec when SessionOptions
 	// omits Provider/Model.
@@ -51,15 +51,15 @@ type Config struct {
 	// WorkDir sets the default working directory for durable execution environments.
 	WorkDir string
 
-	// DisableBuiltinCodingTools omits PiG Durable's built-in coding tools
+	// DisableBuiltinCodingTools omits Pi Durable's built-in coding tools
 	// (read, write, edit, bash/powershell) when true.
 	DisableBuiltinCodingTools bool
 
-	// Extensions installs additional PiG Durable extensions into the registry.
-	Extensions []*pigdurable.Extension
+	// Extensions installs additional Pi Durable extensions into the registry.
+	Extensions []*pidurable.Extension
 
 	// ExtraTools registers additional durable tools alongside built-in tools.
-	ExtraTools []*pigdurable.ToolRegistration
+	ExtraTools []*pidurable.ToolRegistration
 
 	// ApprovalPolicy enables crash-recoverable BeforeTool approval gating
 	// (none, risky, or all).
@@ -83,7 +83,7 @@ type Config struct {
 	EventBuffer int
 }
 
-// Backend implements harness.Backend over PiG's transactional durable harness.
+// Backend implements harness.Backend over Pi's transactional durable harness.
 // One Backend owns a single durable store (SQLite/JSONL/Memory) and shared model
 // runtime; multiple concurrent sessions map to durable Conversations inside it.
 type Backend struct {
@@ -92,21 +92,21 @@ type Backend struct {
 	mu          sync.Mutex
 	closed      bool
 	raw         durableharness.Harness
-	storage     pigdurable.Storage
-	ownedModelR *pigcoding.ModelRuntime
+	storage     pidurable.Storage
+	ownedModelR *picoding.ModelRuntime
 
 	subMu       sync.RWMutex
-	subscribers map[pigdurable.ConversationId]map[*Session]struct{}
+	subscribers map[pidurable.ConversationId]map[*Session]struct{}
 }
 
-// NewBackend creates a lazily initialized PiG Durable Backend.
+// NewBackend creates a lazily initialized Pi Durable Backend.
 func NewBackend(cfg Config) *Backend {
 	if cfg.EventBuffer <= 0 {
 		cfg.EventBuffer = 256
 	}
 	return &Backend{
 		cfg:         cfg,
-		subscribers: make(map[pigdurable.ConversationId]map[*Session]struct{}),
+		subscribers: make(map[pidurable.ConversationId]map[*Session]struct{}),
 	}
 }
 
@@ -115,7 +115,7 @@ func (b *Backend) ensureOpen(ctx context.Context) (durableharness.Harness, error
 	defer b.mu.Unlock()
 
 	if b.closed {
-		return nil, errors.New("harness/pig/durable: backend closed")
+		return nil, errors.New("harness/pi/durable: backend closed")
 	}
 	if b.raw != nil {
 		return b.raw, nil
@@ -136,16 +136,16 @@ func (b *Backend) ensureOpen(ctx context.Context) (durableharness.Harness, error
 	}
 
 	models := b.cfg.Models
-	var ownedRT *pigcoding.ModelRuntime
+	var ownedRT *picoding.ModelRuntime
 	if models == nil {
 		agentDir := strings.TrimSpace(b.cfg.AgentDir)
 		if agentDir == "" {
-			agentDir = pigcoding.DefaultAgentDir()
+			agentDir = picoding.DefaultAgentDir()
 		}
 		authPath := filepath.Join(agentDir, "auth.json")
 		modelsPath := filepath.Join(agentDir, "models.json")
 		modelsPathPtr := &modelsPath
-		rt, mErr := pigcoding.CreateModelRuntime(context.WithoutCancel(ctx), pigcoding.CreateModelRuntimeOptions{
+		rt, mErr := picoding.CreateModelRuntime(context.WithoutCancel(ctx), picoding.CreateModelRuntimeOptions{
 			AuthPath:        authPath,
 			ModelsPath:      &modelsPathPtr,
 			ModelsStorePath: filepath.Join(agentDir, "models-store.json"),
@@ -169,7 +169,7 @@ func (b *Backend) ensureOpen(ctx context.Context) (durableharness.Harness, error
 		}
 	}
 	if len(b.cfg.ExtraTools) > 0 {
-		if err := registry.Install(&pigdurable.Extension{
+		if err := registry.Install(&pidurable.Extension{
 			Name:  "pipego.extra_tools",
 			Tools: b.cfg.ExtraTools,
 		}); err != nil {
@@ -240,7 +240,7 @@ func (b *Backend) ensureOpen(ctx context.Context) (durableharness.Harness, error
 	return opened, nil
 }
 
-// RawHarness returns the underlying PiG durable Harness after initializing storage.
+// RawHarness returns the underlying Pi durable Harness after initializing storage.
 func (b *Backend) RawHarness(ctx context.Context) (durableharness.Harness, error) {
 	return b.ensureOpen(ctx)
 }
@@ -271,7 +271,7 @@ func (b *Backend) Open(ctx context.Context, opts harness.SessionOptions) (harnes
 			return nil, err
 		}
 		if conv == nil {
-			return nil, fmt.Errorf("harness/pig/durable: conversation %d not found", id)
+			return nil, fmt.Errorf("harness/pi/durable: conversation %d not found", id)
 		}
 		if change != nil && !b.cfg.ReadOnly {
 			if cErr := conv.Configure(ctx, *change); cErr != nil {
@@ -343,8 +343,8 @@ func (b *Backend) ListConversations(ctx context.Context) ([]harness.SessionSumma
 		return nil, nil
 	}
 
-	records, err := durableharness.ScanAll(func(cursor pigdurable.Cursor) (pigdurable.Page[pigdurable.ConversationRecord, pigdurable.Cursor], error) {
-		return store.ScanConversations(ctx, pigdurable.ConversationQuery{}, 256, cursor)
+	records, err := durableharness.ScanAll(func(cursor pidurable.Cursor) (pidurable.Page[pidurable.ConversationRecord, pidurable.Cursor], error) {
+		return store.ScanConversations(ctx, pidurable.ConversationQuery{}, 256, cursor)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("scan durable conversations: %w", err)
@@ -358,13 +358,13 @@ func (b *Backend) ListConversations(ctx context.Context) ([]harness.SessionSumma
 			Path: idStr,
 			Name: "Durable Conversation " + strconv.FormatInt(int64(rec.Id), 10),
 		}
-		if ag, aErr := pigdurable.Snapshot[durableharness.AgentState](ctx, h, durableharness.AgentDoc, rec.Id); aErr == nil && ag != nil && ag.Cwd != nil {
+		if ag, aErr := pidurable.Snapshot[durableharness.AgentState](ctx, h, durableharness.AgentDoc, rec.Id); aErr == nil && ag != nil && ag.Cwd != nil {
 			sum.CWD = *ag.Cwd
 		}
 		if conv, cErr := h.Conversation(ctx, rec.Id); cErr == nil && conv != nil {
-			if page, eErr := conv.Entries(ctx, pigdurable.EntryQuery{}, 200, nil); eErr == nil {
+			if page, eErr := conv.Entries(ctx, pidurable.EntryQuery{}, 200, nil); eErr == nil {
 				for _, entry := range page.Items {
-					if entry.Kind == pigdurable.UserEntry.Kind || entry.Kind == pigdurable.AssistantEntry.Kind {
+					if entry.Kind == pidurable.UserEntry.Kind || entry.Kind == pidurable.AssistantEntry.Kind {
 						sum.MessageCount++
 					}
 					for _, msg := range entry.Model {
@@ -420,7 +420,7 @@ func (b *Backend) ListPendingApprovals(ctx context.Context) ([]PendingApproval, 
 
 // ResolveApproval delivers a durable approval or denial signal to the sleeping
 // task identified by approvalID, waking it from its checkpoint.
-func (b *Backend) ResolveApproval(ctx context.Context, approvalID string, allow bool) (pigdurable.SignalResult, error) {
+func (b *Backend) ResolveApproval(ctx context.Context, approvalID string, allow bool) (pidurable.SignalResult, error) {
 	h, err := b.ensureOpen(ctx)
 	if err != nil {
 		return "", err
@@ -431,14 +431,14 @@ func (b *Backend) ResolveApproval(ctx context.Context, approvalID string, allow 
 	}
 	for _, item := range pending {
 		if item.ID == approvalID {
-			return durableharness.Signal(ctx, h, pigdurable.TaskId(item.TaskID), approvalSignal, approvalID, approvalDecision{Allow: allow})
+			return durableharness.Signal(ctx, h, pidurable.TaskId(item.TaskID), approvalSignal, approvalID, approvalDecision{Allow: allow})
 		}
 	}
-	return "", fmt.Errorf("harness/pig/durable: pending approval %q not found", approvalID)
+	return "", fmt.Errorf("harness/pi/durable: pending approval %q not found", approvalID)
 }
 
 // SendSignal delivers an arbitrary typed signal payload to a durable task.
-func (b *Backend) SendSignal(ctx context.Context, taskID pigdurable.TaskId, token pigdurable.AnySignalSource, key string, value pigdurable.JsonValue) (pigdurable.SignalResult, error) {
+func (b *Backend) SendSignal(ctx context.Context, taskID pidurable.TaskId, token pidurable.AnySignalSource, key string, value pidurable.JsonValue) (pidurable.SignalResult, error) {
 	h, err := b.ensureOpen(ctx)
 	if err != nil {
 		return "", err
@@ -484,7 +484,7 @@ func (b *Backend) CloseContext(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-func (b *Backend) registerSubscriber(convID pigdurable.ConversationId, s *Session) {
+func (b *Backend) registerSubscriber(convID pidurable.ConversationId, s *Session) {
 	b.subMu.Lock()
 	defer b.subMu.Unlock()
 	if b.subscribers[convID] == nil {
@@ -493,7 +493,7 @@ func (b *Backend) registerSubscriber(convID pigdurable.ConversationId, s *Sessio
 	b.subscribers[convID][s] = struct{}{}
 }
 
-func (b *Backend) unregisterSubscriber(convID pigdurable.ConversationId, s *Session) {
+func (b *Backend) unregisterSubscriber(convID pidurable.ConversationId, s *Session) {
 	b.subMu.Lock()
 	defer b.subMu.Unlock()
 	if set := b.subscribers[convID]; set != nil {
@@ -506,7 +506,7 @@ func (b *Backend) unregisterSubscriber(convID pigdurable.ConversationId, s *Sess
 
 func (b *Backend) notifyPendingApproval(appr PendingApproval) {
 	b.subMu.RLock()
-	set := b.subscribers[pigdurable.ConversationId(appr.ConversationID)]
+	set := b.subscribers[pidurable.ConversationId(appr.ConversationID)]
 	targets := make([]*Session, 0, len(set))
 	for s := range set {
 		targets = append(targets, s)
@@ -518,7 +518,7 @@ func (b *Backend) notifyPendingApproval(appr PendingApproval) {
 	}
 }
 
-// Session implements harness.Session over one PiG Durable Conversation.
+// Session implements harness.Session over one Pi Durable Conversation.
 type Session struct {
 	backend *Backend
 	raw     durableharness.Harness
@@ -533,7 +533,7 @@ type Session struct {
 }
 
 // ConversationID returns the numeric durable ConversationId backing this session.
-func (s *Session) ConversationID() pigdurable.ConversationId { return s.conv.Id() }
+func (s *Session) ConversationID() pidurable.ConversationId { return s.conv.Id() }
 
 // ListSessions lists all conversations in this session's backing durable store.
 func (s *Session) ListSessions(ctx context.Context) ([]harness.SessionSummary, error) {
@@ -547,20 +547,20 @@ func (s *Session) Events() <-chan harness.Event { return s.events }
 func (s *Session) Prompt(ctx context.Context, text string, opts *harness.PromptOptions) error {
 	select {
 	case <-s.closed:
-		return errors.New("durable pig session closed")
+		return errors.New("durable pi session closed")
 	default:
 	}
 
-	draft := pigdurable.SubmissionDraft{
-		Type:    pigdurable.SubmissionTypeInput,
+	draft := pidurable.SubmissionDraft{
+		Type:    pidurable.SubmissionTypeInput,
 		Content: buildDurableUserInput(text, opts),
 	}
 	if opts != nil {
 		switch opts.StreamingBehavior {
 		case harness.StreamingSteer:
-			draft.WhenBusy = pigdurable.WhenBusySteer
+			draft.WhenBusy = pidurable.WhenBusySteer
 		case harness.StreamingFollowUp:
-			draft.WhenBusy = pigdurable.WhenBusyFollowUp
+			draft.WhenBusy = pidurable.WhenBusyFollowUp
 		}
 	}
 	_, err := s.conv.Submit(ctx, draft)
@@ -612,11 +612,11 @@ func (s *Session) State(ctx context.Context) (harness.SessionState, error) {
 			st.ThinkingLevel = string(ag.ThinkingLevel)
 		}
 	}
-	if live, err := pigdurable.Snapshot[durableharness.LiveState](ctx, s.raw, durableharness.LiveDoc, s.conv.Id()); err == nil && live != nil {
+	if live, err := pidurable.Snapshot[durableharness.LiveState](ctx, s.raw, durableharness.LiveDoc, s.conv.Id()); err == nil && live != nil {
 		st.IsStreaming = live.Run != nil
 		st.IsCompacting = len(live.Compactions) > 0
 	}
-	if page, err := s.conv.Entries(ctx, pigdurable.EntryQuery{}, 500, nil); err == nil {
+	if page, err := s.conv.Entries(ctx, pidurable.EntryQuery{}, 500, nil); err == nil {
 		st.MessageCount = len(page.Items)
 	}
 	return st, nil
@@ -627,7 +627,7 @@ func (s *Session) Stats(ctx context.Context) (harness.SessionStats, error) {
 	out := harness.SessionStats{
 		SessionID: formatConversationRef(s.conv.Id()),
 	}
-	if u, err := pigdurable.Snapshot[durableharness.UsageState](ctx, s.raw, durableharness.UsageDoc, s.conv.Id()); err == nil && u != nil {
+	if u, err := pidurable.Snapshot[durableharness.UsageState](ctx, s.raw, durableharness.UsageDoc, s.conv.Id()); err == nil && u != nil {
 		addUsage := func(m map[string]ai.Usage) {
 			for _, item := range m {
 				out.InputTokens += int64(item.Input)
@@ -641,15 +641,15 @@ func (s *Session) Stats(ctx context.Context) (harness.SessionStats, error) {
 		addUsage(u.Models)
 		addUsage(u.Tools)
 	}
-	if page, err := s.conv.Entries(ctx, pigdurable.EntryQuery{}, 500, nil); err == nil {
+	if page, err := s.conv.Entries(ctx, pidurable.EntryQuery{}, 500, nil); err == nil {
 		out.TotalMessages = len(page.Items)
 		for _, e := range page.Items {
 			switch e.Kind {
-			case pigdurable.UserEntry.Kind:
+			case pidurable.UserEntry.Kind:
 				out.UserMessages++
-			case pigdurable.AssistantEntry.Kind:
+			case pidurable.AssistantEntry.Kind:
 				out.AssistantMessages++
-			case pigdurable.ToolResultEntry.Kind:
+			case pidurable.ToolResultEntry.Kind:
 				out.ToolResults++
 			}
 		}
@@ -680,7 +680,7 @@ func (s *Session) Compact(ctx context.Context, instructions string) (string, err
 // SetModel updates the durable conversation's configured provider/model.
 func (s *Session) SetModel(ctx context.Context, provider, modelID string) error {
 	return s.conv.Configure(ctx, durableharness.AgentChange{
-		Model: durableharness.SetTo(pigdurable.ModelRef{
+		Model: durableharness.SetTo(pidurable.ModelRef{
 			Provider: strings.TrimSpace(provider),
 			ModelId:  strings.TrimSpace(modelID),
 		}),
@@ -697,15 +697,15 @@ func (s *Session) SetThinkingLevel(ctx context.Context, level string) error {
 // Fork creates a new durable forked conversation at the specified entry ID
 // (or latest entry when entryID is empty) and switches this session handle to it.
 func (s *Session) Fork(ctx context.Context, entryID string) (string, error) {
-	var at pigdurable.EntryId
+	var at pidurable.EntryId
 	if strings.TrimSpace(entryID) != "" {
 		parsed, err := strconv.ParseInt(strings.TrimSpace(entryID), 10, 64)
 		if err != nil {
 			return "", fmt.Errorf("invalid durable entry ID %q: %w", entryID, err)
 		}
-		at = pigdurable.EntryId(parsed)
+		at = pidurable.EntryId(parsed)
 	} else {
-		page, err := s.conv.Entries(ctx, pigdurable.EntryQuery{}, 1, nil)
+		page, err := s.conv.Entries(ctx, pidurable.EntryQuery{}, 1, nil)
 		if err != nil {
 			return "", err
 		}
@@ -738,7 +738,7 @@ func (s *Session) SwitchSession(ctx context.Context, sessionPath string) error {
 		}
 		target, err = s.raw.Conversation(ctx, id)
 		if err == nil && target == nil {
-			return fmt.Errorf("harness/pig/durable: conversation %d not found", id)
+			return fmt.Errorf("harness/pi/durable: conversation %d not found", id)
 		}
 	}
 	if err != nil {
@@ -812,7 +812,7 @@ func (s *Session) emitEvent(ev harness.Event) {
 func (s *Session) emitPendingApproval(appr PendingApproval) {
 	s.emitEvent(harness.Event{
 		Type:      harness.EventUIRequest,
-		SessionID: formatConversationRef(pigdurable.ConversationId(appr.ConversationID)),
+		SessionID: formatConversationRef(pidurable.ConversationId(appr.ConversationID)),
 		UIRequest: &harness.UIRequest{
 			ID:      appr.ID,
 			Method:  "confirm",
@@ -839,22 +839,22 @@ type toolTrack struct {
 }
 
 type viewTracker struct {
-	convID         pigdurable.ConversationId
+	convID         pidurable.ConversationId
 	sessionID      string
 	runActive      bool
-	runTaskID      pigdurable.TaskId
+	runTaskID      pidurable.TaskId
 	genAttempt     int
 	textStarted    bool
 	lastText       string
 	thinkStarted   bool
 	lastThinking   string
-	lastEntryID    pigdurable.EntryId
+	lastEntryID    pidurable.EntryId
 	lastFailureKey string
 	compacting     bool
 	tools          map[string]*toolTrack
 }
 
-func newViewTracker(convID pigdurable.ConversationId) *viewTracker {
+func newViewTracker(convID pidurable.ConversationId) *viewTracker {
 	return &viewTracker{
 		convID:    convID,
 		sessionID: formatConversationRef(convID),
@@ -933,7 +933,7 @@ func (vt *viewTracker) advance(view durableharness.ConversationView) []harness.E
 			continue
 		}
 		vt.lastEntryID = entry.Id
-		if entry.Kind == pigdurable.AssistantEntry.Kind {
+		if entry.Kind == pidurable.AssistantEntry.Kind {
 			for _, msg := range entry.Model {
 				if am, ok := msg.(ai.AssistantMessage); ok {
 					text, thinking := extractAssistantContent(&am)
@@ -984,7 +984,7 @@ func (vt *viewTracker) advance(view durableharness.ConversationView) []harness.E
 			resText := tr.lastOut
 			isErr := false
 			for _, d := range slot.Diagnostics {
-				if d.Severity == pigdurable.SeverityError {
+				if d.Severity == pidurable.SeverityError {
 					isErr = true
 					if resText == "" {
 						resText = d.Message
@@ -1104,7 +1104,7 @@ func buildAgentChange(opts harness.SessionOptions, cfg Config) *durableharness.A
 		}
 	}
 	if provider != "" && model != "" {
-		ch.Model = durableharness.SetTo(pigdurable.ModelRef{Provider: provider, ModelId: model})
+		ch.Model = durableharness.SetTo(pidurable.ModelRef{Provider: provider, ModelId: model})
 		changed = true
 	}
 	if strings.TrimSpace(opts.ThinkingLevel) != "" {
@@ -1129,7 +1129,7 @@ func buildAgentChange(opts harness.SessionOptions, cfg Config) *durableharness.A
 	return &ch
 }
 
-func buildDurableUserInput(text string, opts *harness.PromptOptions) pigdurable.UserInput {
+func buildDurableUserInput(text string, opts *harness.PromptOptions) pidurable.UserInput {
 	if opts == nil || len(opts.Images) == 0 {
 		return ai.UserText(text)
 	}
@@ -1150,16 +1150,16 @@ func buildDurableUserInput(text string, opts *harness.PromptOptions) pigdurable.
 	return ai.UserContentBlocks(blocks)
 }
 
-func formatConversationRef(id pigdurable.ConversationId) string {
+func formatConversationRef(id pidurable.ConversationId) string {
 	return "conv:" + strconv.FormatInt(int64(id), 10)
 }
 
-func parseConversationID(raw string) (pigdurable.ConversationId, error) {
+func parseConversationID(raw string) (pidurable.ConversationId, error) {
 	trimmed := strings.TrimSpace(raw)
 	trimmed = strings.TrimPrefix(trimmed, "conv:")
 	id, err := strconv.ParseInt(trimmed, 10, 64)
 	if err != nil {
-		return 0, fmt.Errorf("harness/pig/durable: invalid conversation id %q: %w", raw, err)
+		return 0, fmt.Errorf("harness/pi/durable: invalid conversation id %q: %w", raw, err)
 	}
-	return pigdurable.ConversationId(id), nil
+	return pidurable.ConversationId(id), nil
 }

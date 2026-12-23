@@ -793,7 +793,7 @@ func bindBotFlags(cmd *cobra.Command) func(cmd *cobra.Command) (BotConfig, error
 	var harnessKind, harnessMode, harnessWorkDir, harnessInterrupt, harnessRPCSocket, harnessRPCCommand, harnessThinking string
 	var harnessDurableStore, harnessDurablePath, harnessApprovalPolicy string
 	var vadEnabled, smartTurnEnabled, falseInterruption, streamPacer, recordEnabled, uploadsEnabled, redactPII bool
-	var harnessInheritPiGHome, harnessNoSession bool
+	var harnessInheritPiHome, harnessNoSession bool
 	var drainTimeoutSec int
 
 	cmd.Flags().StringVarP(&configPath, "config", "c", "", "Path to bot YAML, TOML, or JSON configuration file")
@@ -806,18 +806,18 @@ func bindBotFlags(cmd *cobra.Command) func(cmd *cobra.Command) (BotConfig, error
 	cmd.Flags().StringVar(&ttsProv, "tts", "", "TTS provider (run `pipego list tts` for all supported options)")
 	cmd.Flags().StringVar(&model, "model", "", "Override LLM, Realtime, or Harness provider/model spec")
 	cmd.Flags().StringVar(&voice, "voice", "", "Override TTS or Realtime voice ID")
-	cmd.Flags().StringVar(&harnessKind, "harness", "", "Agent harness backend: none, pig-embed (in-process coding), pig-durable (crash-recoverable SQLite/JSONL), or pig-rpc")
+	cmd.Flags().StringVar(&harnessKind, "harness", "", "Agent harness backend: none, pi-embed (in-process coding), pi-durable (crash-recoverable SQLite/JSONL), or pi-rpc")
 	cmd.Flags().StringVar(&harnessMode, "harness-mode", "", "Harness orchestration mode: inline (Mode A) or worker (Mode B)")
 	cmd.Flags().StringVar(&harnessWorkDir, "harness-work-dir", "", "Working directory for the coding agent harness")
 	cmd.Flags().StringVar(&harnessInterrupt, "harness-interrupt", "", "Barge-in interruption policy for inline harness: steer, abort, or follow_up")
-	cmd.Flags().BoolVar(&harnessInheritPiGHome, "harness-inherit-pig-home", false, "Use ~/.pig ($PIG_HOME) instead of $PIPEGO_HOME/agent for pig-embed / pig-durable")
-	cmd.Flags().StringVar(&harnessRPCSocket, "harness-rpc-socket", "", "Unix socket path for `pig --mode rpc --listen` daemon (pig-rpc)")
-	cmd.Flags().StringVar(&harnessRPCCommand, "harness-rpc-command", "", "Harness executable for stdio RPC mode (default pig)")
+	cmd.Flags().BoolVar(&harnessInheritPiHome, "harness-inherit-pi-home", false, "Use ~/.pi ($PI_HOME) instead of $PIPEGO_HOME/agent for pi-embed / pi-durable")
+	cmd.Flags().StringVar(&harnessRPCSocket, "harness-rpc-socket", "", "Unix socket path for `pi --mode rpc --listen` daemon (pi-rpc)")
+	cmd.Flags().StringVar(&harnessRPCCommand, "harness-rpc-command", "", "Harness executable for stdio RPC mode (default pi)")
 	cmd.Flags().BoolVar(&harnessNoSession, "harness-no-session", false, "Run harness sessions ephemerally without persisting history")
 	cmd.Flags().StringVar(&harnessThinking, "harness-thinking", "", "Reasoning thinking level passed to the harness (off, low, medium, high)")
-	cmd.Flags().StringVar(&harnessDurableStore, "harness-durable-store", "", "Durable storage backend for pig-durable: sqlite (default), jsonl, or memory")
+	cmd.Flags().StringVar(&harnessDurableStore, "harness-durable-store", "", "Durable storage backend for pi-durable: sqlite (default), jsonl, or memory")
 	cmd.Flags().StringVar(&harnessDurablePath, "harness-durable-path", "", "Durable storage file/dir path (default: $PIPEGO_HOME/agent/durable/state.db)")
-	cmd.Flags().StringVar(&harnessApprovalPolicy, "harness-approval-policy", "", "Crash-recoverable tool approval gate for pig-durable: none, risky, or all")
+	cmd.Flags().StringVar(&harnessApprovalPolicy, "harness-approval-policy", "", "Crash-recoverable tool approval gate for pi-durable: none, risky, or all")
 	cmd.Flags().BoolVar(&vadEnabled, "vad", false, "Enable Silero VAD + TurnController")
 	cmd.Flags().BoolVar(&smartTurnEnabled, "smartturn", false, "Enable SmartTurn v3.2 semantic end-of-turn detection")
 	cmd.Flags().BoolVar(&falseInterruption, "false-interruption", false, "Enable false-interruption pause/resume and backchannel boundary guard")
@@ -880,8 +880,8 @@ func bindBotFlags(cmd *cobra.Command) func(cmd *cobra.Command) (BotConfig, error
 		if harnessInterrupt != "" {
 			cfg.HarnessInterruptPolicy = harnessInterrupt
 		}
-		if cmd.Flags().Changed("harness-inherit-pig-home") {
-			cfg.HarnessInheritPiGHome = harnessInheritPiGHome
+		if cmd.Flags().Changed("harness-inherit-pi-home") {
+			cfg.HarnessInheritPiHome = harnessInheritPiHome
 		}
 		if harnessRPCSocket != "" {
 			cfg.HarnessRPCSocket = harnessRPCSocket

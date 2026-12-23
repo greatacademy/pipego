@@ -45,7 +45,7 @@ type BotConfig struct {
 	HarnessMode            string     `json:"harness_mode" yaml:"harness_mode"`
 	HarnessWorkDir         string     `json:"harness_work_dir" yaml:"harness_work_dir"`
 	HarnessInterruptPolicy string     `json:"harness_interrupt" yaml:"harness_interrupt"`
-	HarnessInheritPiGHome  bool       `json:"harness_inherit_pig_home" yaml:"harness_inherit_pig_home"`
+	HarnessInheritPiHome   bool       `json:"harness_inherit_pi_home" yaml:"harness_inherit_pi_home"`
 	HarnessRPCSocket       string     `json:"harness_rpc_socket" yaml:"harness_rpc_socket"`
 	HarnessRPCCommand      string     `json:"harness_rpc_command" yaml:"harness_rpc_command"`
 	HarnessNoSession       bool       `json:"harness_no_session" yaml:"harness_no_session"`
@@ -82,7 +82,7 @@ func DefaultBotConfig() BotConfig {
 		Harness:                "none",
 		HarnessMode:            "inline",
 		HarnessInterruptPolicy: "steer",
-		HarnessRPCCommand:      "pig",
+		HarnessRPCCommand:      "pi",
 		HarnessDurableStore:    "sqlite",
 		HarnessApprovalPolicy:  "none",
 	}
@@ -151,7 +151,7 @@ func LoadBotConfigWithOptions(path string, opts LoadConfigOptions) (BotConfig, e
 		cfg.HarnessInterruptPolicy = "steer"
 	}
 	if cfg.HarnessRPCCommand == "" {
-		cfg.HarnessRPCCommand = "pig"
+		cfg.HarnessRPCCommand = "pi"
 	}
 	if cfg.HarnessDurableStore == "" {
 		cfg.HarnessDurableStore = "sqlite"
@@ -241,7 +241,7 @@ func applyEnvOverrides(cfg *BotConfig) {
 	setStr("PIPEGO_HARNESS_MODE", &cfg.HarnessMode)
 	setStr("PIPEGO_HARNESS_WORK_DIR", &cfg.HarnessWorkDir)
 	setStr("PIPEGO_HARNESS_INTERRUPT", &cfg.HarnessInterruptPolicy)
-	setBool("PIPEGO_HARNESS_INHERIT_PIG_HOME", &cfg.HarnessInheritPiGHome)
+	setBool("PIPEGO_HARNESS_INHERIT_PI_HOME", &cfg.HarnessInheritPiHome)
 	setStr("PIPEGO_HARNESS_RPC_SOCKET", &cfg.HarnessRPCSocket)
 	setStr("PIPEGO_HARNESS_RPC_COMMAND", &cfg.HarnessRPCCommand)
 	setBool("PIPEGO_HARNESS_NO_SESSION", &cfg.HarnessNoSession)

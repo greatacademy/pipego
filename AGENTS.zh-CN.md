@@ -7,6 +7,7 @@
 | 文档 | 内容 |
 | :--- | :--- |
 | [docs/architecture.zh-CN.md](docs/architecture.zh-CN.md) | 定位与原则、可行性分析、Go + Rust 混用架构、技术选型、目录结构、依赖规则与路线图 |
+| [docs/pi-harness.zh-CN.md](docs/pi-harness.zh-CN.md) | Pi Agent Harness 集成指南（`pi/rpc`、`pi/embed`、`pi/durable`）、模式 A/B 编排、跨重启审批与 CLI 用法 |
 | [docs/pipecat-parity.zh-CN.md](docs/pipecat-parity.zh-CN.md) | Pipecat（`v1.19.0`）→ PipeGo 功能与测试对照矩阵 |
 | [docs/livekit-inspirations.zh-CN.md](docs/livekit-inspirations.zh-CN.md) | 参考 LiveKit（`v1.14.1`）与 LiveKit Agents（`livekit-agents@1.9.6`）的架构与工程借鉴设计 |
 | [docs/client-integration.zh-CN.md](docs/client-integration.zh-CN.md) | Pipecat 官方全平台 SDK（JS、React、React Native、iOS、Android、C++）、LiveKit SDK、Go `client` 与 `/start` + RTVI 接入指南 |
@@ -33,8 +34,8 @@ pnpm nx show projects                                 # 列出自动推断的项
 
 ### 模块与依赖
 - PipeGo 采用地道 Go 根目录布局，收敛为 **15 个 Go 模块**（`go` 版本统一为 `1.27.5`）：
-  - **根模块**（`github.com/greatacademy/pipego`，零 `replace` 指令）：包含全部轻量核心包（`audio`、`bus`、`bus/pgmq`、`classifiers`、`eval`、`expressive`、`flows`、`frames`、`harness`、`harness/pig/rpc`、`llm`、`otel`、`pipeline`、`proto`、`rtvi`、`turns`、`worker`）、全部 11 个 `providers/*` 及轻量传输层（`transports/{avatar,daily,local,moq,websocket}`）。
-  - **14 个可选/重型子模块**：`bus/nats`、`bus/valkey`、`transports/webrtc`、`transports/whatsapp`、`transports/livekit`、`transports/sip`、`client`、`dsp`、`text`、`smartturn`、`harness/pig/durable`、`harness/pig/embed`、`cmd/pipego` 与 `examples`。
+  - **根模块**（`github.com/greatacademy/pipego`，零 `replace` 指令）：包含全部轻量核心包（`audio`、`bus`、`bus/pgmq`、`classifiers`、`eval`、`expressive`、`flows`、`frames`、`harness`、`harness/pi/rpc`、`llm`、`otel`、`pipeline`、`proto`、`rtvi`、`turns`、`worker`）、全部 11 个 `providers/*` 及轻量传输层（`transports/{avatar,daily,local,moq,websocket}`）。
+  - **14 个可选/重型子模块**：`bus/nats`、`bus/valkey`、`transports/webrtc`、`transports/whatsapp`、`transports/livekit`、`transports/sip`、`client`、`dsp`、`text`、`smartturn`、`harness/pi/durable`、`harness/pi/embed`、`cmd/pipego` 与 `examples`。
 - 子模块的仓库内依赖**同时**写入 `go.work` 和各自 `go.mod` 的 `require` + 相对路径 `replace`，确保 `GOWORK=off go mod tidy` 正常工作：
   ```bash
   go mod edit -require=github.com/greatacademy/pipego@v0.0.0 -replace=github.com/greatacademy/pipego=../..

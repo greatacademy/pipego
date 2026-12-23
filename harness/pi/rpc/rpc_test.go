@@ -15,16 +15,16 @@ import (
 
 	"github.com/greatacademy/pipego/frames"
 	"github.com/greatacademy/pipego/harness"
-	pigrpc "github.com/greatacademy/pipego/harness/pig/rpc"
+	pirpc "github.com/greatacademy/pipego/harness/pi/rpc"
 	"github.com/greatacademy/pipego/llm"
 	"github.com/greatacademy/pipego/pipeline"
 	"github.com/greatacademy/pipego/rtvi"
 	"github.com/greatacademy/pipego/worker"
 )
 
-func startMockPiGRPCServer(t *testing.T, r io.Reader, w io.Writer) *mockPiGRPCState {
+func startMockPiRPCServer(t *testing.T, r io.Reader, w io.Writer) *mockPiRPCState {
 	t.Helper()
-	st := &mockPiGRPCState{}
+	st := &mockPiRPCState{}
 	go func() {
 		br := bufio.NewReader(r)
 		var writeMu sync.Mutex
@@ -186,7 +186,7 @@ func startMockPiGRPCServer(t *testing.T, r io.Reader, w io.Writer) *mockPiGRPCSt
 	return st
 }
 
-type mockPiGRPCState struct {
+type mockPiRPCState struct {
 	mu          sync.Mutex
 	streaming   bool
 	prompts     []string
@@ -196,7 +196,7 @@ type mockPiGRPCState struct {
 	uiResponses []map[string]any
 }
 
-func (m *mockPiGRPCState) setStreaming(v bool) {
+func (m *mockPiRPCState) setStreaming(v bool) {
 	m.mu.Lock()
 	m.streaming = v
 	m.mu.Unlock()
@@ -209,23 +209,23 @@ func TestRPCUnixSocketModeAInlineAndRTVIBridge(t *testing.T) {
 		t.Fatalf("mkdir temp sock dir: %v", err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
-	sockPath := filepath.Join(sockDir, "pig.sock")
+	sockPath := filepath.Join(sockDir, "pi.sock")
 	ln, err := net.Listen("unix", sockPath)
 	if err != nil {
 		t.Fatalf("listen unix: %v", err)
 	}
 	defer func() { _ = ln.Close() }()
 
-	stateCh := make(chan *mockPiGRPCState, 1)
+	stateCh := make(chan *mockPiRPCState, 1)
 	go func() {
 		conn, acceptErr := ln.Accept()
 		if acceptErr != nil {
 			return
 		}
-		stateCh <- startMockPiGRPCServer(t, conn, conn)
+		stateCh <- startMockPiRPCServer(t, conn, conn)
 	}()
 
-	backend := pigrpc.NewBackend(pigrpc.Config{SocketPath: sockPath})
+	backend := pirpc.NewBackend(pirpc.Config{SocketPath: sockPath})
 	sess, err := backend.Open(t.Context(), harness.SessionOptions{})
 	if err != nil {
 		t.Fatalf("rpc.Backend.Open(unix): %v", err)
@@ -312,7 +312,7 @@ func TestRPCUnixSocketModeAInlineAndRTVIBridge(t *testing.T) {
 		time.Sleep(15 * time.Millisecond)
 	}
 	if !gotUpstreamErr {
-		t.Fatalf("expected upstream ErrorFrame for PiG stopReason=error")
+		t.Fatalf("expected upstream ErrorFrame for Pi stopReason=error")
 	}
 
 	// Verify RTVIBridge handles client-message approvals, state, stats, and steer.
@@ -347,13 +347,13 @@ func TestRPCUnixSocketModeAInlineAndRTVIBridge(t *testing.T) {
 func TestModeBAsyncWorkerAndDelegationTools(t *testing.T) {
 	c2sR, c2sW := io.Pipe()
 	s2cR, s2cW := io.Pipe()
-	mockState := startMockPiGRPCServer(t, c2sR, s2cW)
+	mockState := startMockPiRPCServer(t, c2sR, s2cW)
 
-	sess := pigrpc.NewSessionFromIO(s2cR, c2sW, func() error {
+	sess := pirpc.NewSessionFromIO(s2cR, c2sW, func() error {
 		_ = c2sW.Close()
 		_ = s2cW.Close()
 		return nil
-	}, pigrpc.Config{})
+	}, pirpc.Config{})
 	defer func() { _ = sess.Close() }()
 
 	bgWorker := harness.NewWorker(sess, harness.WorkerConfig{Name: "coding-agent"})

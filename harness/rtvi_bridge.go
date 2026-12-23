@@ -54,7 +54,7 @@ func ServerMessage(subType string, data any) rtvi.Message {
 }
 
 // EventToRTVI maps a normalized harness Event to an RTVI `server-message`
-// suitable for rendering Codex/ChatGPT-style tool cards, thinking panels,
+// suitable for rendering rich tool execution cards, thinking panels,
 // live terminal output, and interactive approval dialogs on the client.
 // Returns (msg, false) for events that are already represented by standard
 // RTVI LLM/TTS frames (such as plain text_delta).
@@ -127,7 +127,7 @@ func EventToRTVI(ev Event) (rtvi.Message, bool) {
 }
 
 // SessionLister returns persisted session summaries for `agent.session.list`
-// (for example, `embedSess.ListSessions` in harness/pig/embed).
+// (for example, `embedSess.ListSessions` in harness/pi/embed or `backend.ListConversations` in harness/pi/durable).
 type SessionLister func(ctx context.Context) ([]SessionSummary, error)
 
 // RTVIBridgeOption configures an RTVIBridge.

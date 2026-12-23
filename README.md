@@ -20,13 +20,14 @@ go get github.com/greatacademy/pipego/smartturn@v0.1.1
 go install github.com/greatacademy/pipego/cmd/pipego@v0.1.1
 ```
 
-Prebuilt CLI archives (`linux`, `darwin`, `windows`) and optional native Rust acceleration/protocol bridges (`libpipego_smartturn`, `libpipego_moq`, `libpipego_daily`) are published on [GitHub Releases](https://github.com/greatacademy/pipego/releases).
+Prebuilt CLI archives (`linux/amd64`, `linux/arm64`, `darwin/arm64`, `windows/amd64`) and optional native Rust acceleration/protocol bridges (`pipego_smartturn`, `pipego_moq`, `pipego_daily` for Linux, macOS Apple Silicon, and Windows) are published on [GitHub Releases](https://github.com/greatacademy/pipego/releases).
 
-The `pipego` CLI supports a layered home directory (`--home` > `PIPEGO_HOME` > `$XDG_CONFIG_HOME/pipego` > `~/.pipego`) for optional global defaults (`config.yaml`), auto-discovered local models/native libraries (`models/lib/`), opt-in recordings/uploads/eval reports (`--record`, `--uploads`, `--save-reports auto`), and built-in PiG agent harnesses (`pipego serve --harness pig-embed|pig-durable|pig-rpc`, `pipego agent login|auth|sessions|approvals|approve|deny|pig`). Run `pipego doctor` to inspect your local environment.
+The `pipego` CLI supports a layered home directory (`--home` > `PIPEGO_HOME` > `$XDG_CONFIG_HOME/pipego` > `~/.pipego`) for optional global defaults (`config.yaml`), auto-discovered local models/native libraries (`models/lib/`), opt-in recordings/uploads/eval reports (`--record`, `--uploads`, `--save-reports auto`), and built-in Pi agent harnesses (`pipego serve --harness pi-embed|pi-durable|pi-rpc`, `pipego agent login|auth|sessions|approvals|approve|deny|pi`). Run `pipego doctor` to inspect your local environment.
 
 ## Documentation
 
 - [Architecture & Feasibility Blueprint](docs/architecture.md)
+- [Pi Agent Harness Guide](docs/pi-harness.md)
 - [Pipecat Feature & Test Parity](docs/pipecat-parity.md)
 - [LiveKit & LiveKit Agents Inspirations](docs/livekit-inspirations.md)
 - [Client Integration Guide](docs/client-integration.md)

@@ -16,15 +16,15 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/ai"
-	pigcli "github.com/Pi-in-Go/PiG/coding/cli"
-	pigdurable "github.com/Pi-in-Go/PiG/durable"
+	picli "github.com/Pi-in-Go/PiG/coding/cli"
+	pidurable "github.com/Pi-in-Go/PiG/durable"
 
 	"github.com/greatacademy/pipego/eval"
 	"github.com/greatacademy/pipego/harness"
-	pigdur "github.com/greatacademy/pipego/harness/pig/durable"
+	pidur "github.com/greatacademy/pipego/harness/pi/durable"
 )
 
-func TestAgentListSessionsAuthAndPiGPassthrough(t *testing.T) {
+func TestAgentListSessionsAuthAndPiPassthrough(t *testing.T) {
 	homeRoot := filepath.Join(t.TempDir(), "agent-home")
 	agentDir := filepath.Join(homeRoot, "agent")
 	sessSub := filepath.Join(agentDir, "sessions", "proj-demo")
@@ -42,7 +42,7 @@ func TestAgentListSessionsAuthAndPiGPassthrough(t *testing.T) {
 		t.Fatalf("write session jsonl: %v", err)
 	}
 
-	// 1. `pipego list harness --json` lists pig-embed and pig-rpc.
+	// 1. `pipego list harness --json` lists pi-embed, pi-durable, and pi-rpc.
 	var out bytes.Buffer
 	cmd := newRootCmd()
 	cmd.SetOut(&out)
@@ -50,7 +50,7 @@ func TestAgentListSessionsAuthAndPiGPassthrough(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("list harness: %v", err)
 	}
-	if !strings.Contains(out.String(), `"pig-embed"`) || !strings.Contains(out.String(), `"pig-durable"`) || !strings.Contains(out.String(), `"pig-rpc"`) {
+	if !strings.Contains(out.String(), `"pi-embed"`) || !strings.Contains(out.String(), `"pi-durable"`) || !strings.Contains(out.String(), `"pi-rpc"`) {
 		t.Fatalf("unexpected list harness output: %s", out.String())
 	}
 
@@ -84,56 +84,56 @@ func TestAgentListSessionsAuthAndPiGPassthrough(t *testing.T) {
 		t.Fatalf("agent_dir = %q, want %q", authResp.AgentDir, agentDir)
 	}
 
-	// 4. `pipego --home <homeRoot> agent pig models --json` injects --agent-dir & PIG_HOME.
-	origRunner := runPiGCLIMain
-	t.Cleanup(func() { runPiGCLIMain = origRunner })
+	// 4. `pipego --home <homeRoot> agent pi models --json` injects --agent-dir & PI_HOME.
+	origRunner := runPiCLIMain
+	t.Cleanup(func() { runPiCLIMain = origRunner })
 
 	var capturedArgs []string
-	var capturedPiGHome string
-	runPiGCLIMain = func(args []string, _ *pigcli.MainOptions) {
+	var capturedPiHome string
+	runPiCLIMain = func(args []string, _ *picli.MainOptions) {
 		capturedArgs = append([]string(nil), args...)
-		capturedPiGHome = os.Getenv("PIG_HOME")
+		capturedPiHome = os.Getenv("PI_HOME")
 	}
 
 	cmd = newRootCmd()
-	cmd.SetArgs([]string{"--home", homeRoot, "agent", "pig", "models", "--json"})
+	cmd.SetArgs([]string{"--home", homeRoot, "agent", "pi", "models", "--json"})
 	if err := cmd.Execute(); err != nil {
-		t.Fatalf("agent pig passthrough: %v", err)
+		t.Fatalf("agent pi passthrough: %v", err)
 	}
 	wantArgs := []string{"--agent-dir", agentDir, "models", "--json"}
 	if !slices.Equal(capturedArgs, wantArgs) {
-		t.Fatalf("pig passthrough args = %v, want %v", capturedArgs, wantArgs)
+		t.Fatalf("pi passthrough args = %v, want %v", capturedArgs, wantArgs)
 	}
-	if capturedPiGHome != homeRoot {
-		t.Fatalf("PIG_HOME during passthrough = %q, want %q", capturedPiGHome, homeRoot)
+	if capturedPiHome != homeRoot {
+		t.Fatalf("PI_HOME during passthrough = %q, want %q", capturedPiHome, homeRoot)
 	}
 
 	// 5. Explicit --agent-dir in passthrough args is preserved without duplication.
 	capturedArgs = nil
 	cmd = newRootCmd()
-	cmd.SetArgs([]string{"--home", homeRoot, "agent", "pig", "--agent-dir", "/custom/dir", "models"})
+	cmd.SetArgs([]string{"--home", homeRoot, "agent", "pi", "--agent-dir", "/custom/dir", "models"})
 	if err := cmd.Execute(); err != nil {
-		t.Fatalf("agent pig explicit --agent-dir: %v", err)
+		t.Fatalf("agent pi explicit --agent-dir: %v", err)
 	}
 	if !slices.Equal(capturedArgs, []string{"--agent-dir", "/custom/dir", "models"}) {
 		t.Fatalf("explicit --agent-dir args = %v", capturedArgs)
 	}
 
-	// 6. `--inherit-pig-home` leaves args untouched and does not overwrite PIG_HOME.
-	t.Setenv("PIG_HOME", "/existing/pig/home")
+	// 6. `--inherit-pi-home` leaves args untouched and does not overwrite PI_HOME.
+	t.Setenv("PI_HOME", "/existing/pi/home")
 	capturedArgs = nil
-	capturedPiGHome = ""
+	capturedPiHome = ""
 	cmd = newRootCmd()
-	cmd.SetArgs([]string{"--home", homeRoot, "agent", "--inherit-pig-home", "pig", "models"})
+	cmd.SetArgs([]string{"--home", homeRoot, "agent", "--inherit-pi-home", "pi", "models"})
 	if err := cmd.Execute(); err != nil {
-		t.Fatalf("agent --inherit-pig-home pig: %v", err)
+		t.Fatalf("agent --inherit-pi-home pi: %v", err)
 	}
-	if !slices.Equal(capturedArgs, []string{"models"}) || capturedPiGHome != "/existing/pig/home" {
-		t.Fatalf("inherit-pig-home got args=%v PIG_HOME=%q", capturedArgs, capturedPiGHome)
+	if !slices.Equal(capturedArgs, []string{"models"}) || capturedPiHome != "/existing/pi/home" {
+		t.Fatalf("inherit-pi-home got args=%v PI_HOME=%q", capturedArgs, capturedPiHome)
 	}
 }
 
-func TestServeEmbeddedPiGHarnessInlineEndToEnd(t *testing.T) {
+func TestServeEmbeddedPiHarnessInlineEndToEnd(t *testing.T) {
 	mockLLM := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, c := range []string{
@@ -146,7 +146,7 @@ func TestServeEmbeddedPiGHarnessInlineEndToEnd(t *testing.T) {
 	}))
 	defer mockLLM.Close()
 
-	homeRoot := filepath.Join(t.TempDir(), "serve-pig-home")
+	homeRoot := filepath.Join(t.TempDir(), "serve-pi-home")
 	agentDir := filepath.Join(homeRoot, "agent")
 	if err := os.MkdirAll(agentDir, 0o700); err != nil {
 		t.Fatalf("mkdir agentDir: %v", err)
@@ -173,7 +173,7 @@ func TestServeEmbeddedPiGHarnessInlineEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadBotConfigWithOptions: %v", err)
 	}
-	cfg.Harness = "pig-embed"
+	cfg.Harness = "pi-embed"
 	cfg.HarnessMode = "inline"
 	cfg.HarnessWorkDir = t.TempDir()
 	cfg.Model = "localmock/mock-1"
@@ -198,11 +198,11 @@ func TestServeEmbeddedPiGHarnessInlineEndToEnd(t *testing.T) {
 	}
 	bodyBytes, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(bodyBytes), `"harness":"pig-embed"`) {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(bodyBytes), `"harness":"pi-embed"`) {
 		t.Fatalf("unexpected /healthz: code=%d body=%s", resp.StatusCode, bodyBytes)
 	}
 
-	// Drive a live RTVI WebSocket turn against the embedded PiG harness.
+	// Drive a live RTVI WebSocket turn against the embedded Pi harness.
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws"
 	report, err := eval.RunRemoteWebSocketScenario(t.Context(), wsURL, eval.Scenario{
 		Name: "embed-cli-e2e",
@@ -215,11 +215,11 @@ func TestServeEmbeddedPiGHarnessInlineEndToEnd(t *testing.T) {
 		t.Fatalf("RunRemoteWebSocketScenario: %v", err)
 	}
 	if !report.Passed {
-		t.Fatalf("expected embedded PiG scenario to pass, got %+v", report)
+		t.Fatalf("expected embedded Pi scenario to pass, got %+v", report)
 	}
 }
 
-func TestServeDurablePiGHarnessAndCLIApprovals(t *testing.T) {
+func TestServeDurablePiHarnessAndCLIApprovals(t *testing.T) {
 	mockLLM := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, c := range []string{
@@ -263,7 +263,7 @@ func TestServeDurablePiGHarnessAndCLIApprovals(t *testing.T) {
 		t.Fatalf("expected [] when no durable store exists, got %q", out.String())
 	}
 
-	// 2. Serve with harness=pig-durable over SQLite and run an end-to-end RTVI turn.
+	// 2. Serve with harness=pi-durable over SQLite and run an end-to-end RTVI turn.
 	home, err := ResolveHome(homeRoot)
 	if err != nil {
 		t.Fatalf("ResolveHome: %v", err)
@@ -272,7 +272,7 @@ func TestServeDurablePiGHarnessAndCLIApprovals(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadBotConfigWithOptions: %v", err)
 	}
-	cfg.Harness = "pig-durable"
+	cfg.Harness = "pi-durable"
 	cfg.HarnessMode = "inline"
 	cfg.HarnessDurableStore = "sqlite"
 	cfg.HarnessWorkDir = t.TempDir()
@@ -328,20 +328,20 @@ func TestServeDurablePiGHarnessAndCLIApprovals(t *testing.T) {
 	models := ai.CreateModels()
 	models.SetProvider(faux.Provider())
 
-	parkedBackend := pigdur.NewBackend(pigdur.Config{
-		StorageKind:               pigdur.StorageSQLite,
+	parkedBackend := pidur.NewBackend(pidur.Config{
+		StorageKind:               pidur.StorageSQLite,
 		StoragePath:               apprDB,
 		Models:                    models,
 		DisableBuiltinCodingTools: true,
-		ExtraTools: []*pigdurable.ToolRegistration{{
+		ExtraTools: []*pidurable.ToolRegistration{{
 			Name:        "bash",
 			Description: "shell",
 			Parameters:  map[string]any{"type": "object", "properties": map[string]any{"command": map[string]any{"type": "string"}}},
-			Execute: func(_ context.Context, _ any, _ pigdurable.ToolExecutionApi) (pigdurable.ToolExecutionResult, error) {
-				return pigdurable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: "ok"}}}, nil
+			Execute: func(_ context.Context, _ any, _ pidurable.ToolExecutionApi) (pidurable.ToolExecutionResult, error) {
+				return pidurable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: "ok"}}}, nil
 			},
 		}},
-		ApprovalPolicy: pigdur.ApprovalRisky,
+		ApprovalPolicy: pidur.ApprovalRisky,
 	})
 	ps, err := parkedBackend.Open(t.Context(), harness.SessionOptions{Provider: "faux", Model: "faux-1"})
 	if err != nil {

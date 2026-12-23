@@ -14,7 +14,7 @@
 * **生产级实时高并发**：单节点支撑数百至上千路全双工音视频会话，具备可预测的 P99 延迟、极低 GC 抖动，彻底消除 GIL 竞争。
 * **核心框架全量对齐**：完整实现现代实时语音/多模态 Agent 全部子系统——帧体系、双向优先级管道、时钟抽象、Producer/Consumer 旁路通道、文件存储、视频抽帧器、预测委托、门控语音信箱检测、SSRF/Origin/脱敏安全防护、过滤器、服务热切换、全套观测器、Worker、消息总线（进程内/NATS/Valkey/PostgreSQL PGMQ + UI 通道）、注册表、Job RPC、宽带编解码/DSP/混音/S3 与双轨流式录音/DTMF、分类器体系、表现力感知与情绪标签系统、轮次全套启停/静音/空闲/Eager 推测控制、上下文摘要与 TTS 缓存、结构化对话流引擎（Flows）、流式文本与 13 种 TTS 口语化转换、RTVI v1.0、自主 Persona 与音频注入行为评测以及分层配置 CLI/运行器。
 * **Go 原生 SDK 体验**：完全采用地道 Go 惯用法（接口组合、Functional Options、`context.Context`、泛型）与简洁根目录导入路径（`github.com/greatacademy/pipego/pipeline`、`.../providers/openai`、`.../transports/webrtc`）。
-* **务实的 14 模块划分**：轻量根模块（`github.com/greatacademy/pipego`）汇总全部核心包（含通用 `harness/` 编排层与零依赖 `harness/pig/rpc`）、11 个纯 HTTP/WS AI 服务商及轻量传输层，零 `replace` 指令；重型传输层（`webrtc`、`livekit`、`sip`、`whatsapp`）、分布式总线驱动（`nats`、`valkey`）、内嵌 WASM/ONNX 模块（`dsp`、`text`、`smartturn`）、进程内嵌入 PiG SDK（`harness/pig/embed`，独占独立应用 `AppHome` 管理）、Go 客户端（`client`）、CLI（`cmd/pipego`）及 `examples` 保持独立可选子模块。
+* **务实的 15 模块划分**：轻量根模块（`github.com/greatacademy/pipego`）汇总全部核心包（含通用 `harness/` 编排层与零依赖 `harness/pi/rpc`）、11 个纯 HTTP/WS AI 服务商及轻量传输层，零 `replace` 指令；重型传输层（`webrtc`、`livekit`、`sip`、`whatsapp`）、分布式总线驱动（`nats`、`valkey`）、内嵌 WASM/ONNX 模块（`dsp`、`text`、`smartturn`）、进程内 Pi 运行时（`harness/pi/embed` 与 `harness/pi/durable`）、Go 客户端（`client`）、CLI（`cmd/pipego`）及 `examples` 保持独立可选子模块。
 * **核心零 CGO（`CGO_ENABLED=0`）**：所有 Go 模块、网络传输层与云端服务商均以 `CGO_ENABLED=0` 构建。原生音频 DSP、48kHz Opus 编解码、SmartTurn v3.2 神经网络推理及可选 MoQ/Daily 桥接通过内嵌 WASM（`wazero`）、纯 Go 量化 ONNX 引擎或 `ebitengine/purego` 动态 FFI 零 CGO 运行。
 * **契约先行**：跨 Worker 总线信封、Job RPC 与控制面 API 使用 Protobuf（`edition = "2023"`）+ `buf` + Connect；完整支持 RTVI v1.0 协议对接 Web/移动端客户端。
 * **确定性并发测试**：全面覆盖 `go test -race`、`SimulatedClock` 与 `pipeline.Harness` 实时并发测试。
@@ -95,10 +95,10 @@ pipego/
 ├── otel/                           # [根模块] OpenTelemetry API-only 延迟/TTFB/打断观测器
 ├── eval/                           # [根模块] YAML 场景、LLM 裁判、自主 Persona 多轮仿真、音频注入评测与 EventMatcher
 ├── harness/                        # [根模块] 通用 Agent Harness 接口、模式 A 内联处理器、模式 B 异步 Worker、RTVI `agent.*` 桥接
-│   └── pig/
-│       ├── rpc/                    # [根模块] PiG/Pi 1.9.0 JSONL RPC 驱动（stdio + `--listen` Unix Socket，零外部依赖）
-│       ├── durable/                # [子模块] 进程内嵌入 PiG Durable（`github.com/Pi-in-Go/PiG/durable`，纯 Go SQLite/JSONL/Memory、跨重启审批门控与信号唤醒）
-│       └── embed/                  # [子模块] 进程内嵌入 PiG（`github.com/Pi-in-Go/PiG/coding`）Go SDK（独立应用 AppHome、共享 ModelRuntime 与 UIContext 桥接）
+│   └── pi/
+│       ├── rpc/                    # [根模块] Pi JSONL RPC 驱动（stdio + `--listen` Unix Socket，零外部依赖）
+│       ├── durable/                # [子模块] 进程内 Pi Durable 运行时（纯 Go SQLite/JSONL/Memory、跨重启审批门控与信号唤醒）
+│       └── embed/                  # [子模块] 进程内 Pi 编码运行时（独立应用 AppHome、共享 ModelRuntime 与 UIContext 桥接）
 │
 ├── dsp/                            # [子模块 + dsp/rust/] rubato、nnnoiseless、8kHz/16kHz Silero VAD v5（WASM）
 ├── text/                           # [子模块 + text/rust/] 流式分句、表达标签与 13 种 TTS 口语转换（WASM）
@@ -165,4 +165,4 @@ pipego/
   * `models/` 与 `models/lib/` — 自动发现本地 ONNX 权重（`smart-turn-v3.2-cpu.onnx`）及可选原生动态库（`libpipego_smartturn`、`libpipego_moq`、`libpipego_daily`、`libdaily_core`），并由 `pipego doctor` 输出诊断状态。
   * `cache/` — 可安全重建的运行时缓存（如解包的 SmartTurn 原生库）。
   * `data/{recordings,uploads,evals}/` — 默认关闭的隐私安全持久化目录，仅在显式开启 `--record` / `record_dir: auto`、`--uploads` / `uploads_dir: auto` 或 `pipego eval run --save-reports auto` 时启用。
-  * `agent/`、`agent/sessions/` 与 `agent/durable/` — 供 `pig-embed` 与 `pig-durable` 共享的嵌入式 PiG 目录（`auth.json`、`models.json`、`sessions/` 及纯 Go SQLite/JSONL 持久库 `durable/state.db`）。可通过 `pipego serve --harness pig-embed|pig-durable|pig-rpc` 以 `inline`（模式 A）或 `worker`（模式 B）运行，并通过 `pipego agent login|logout|auth|sessions|approvals|approve|deny|pig` 管理凭证、会话、跨重启审批或透传完整 PiG CLI。
+  * `agent/`、`agent/sessions/` 与 `agent/durable/` — 供 `pi-embed` 与 `pi-durable` 共享的嵌入式 Pi 目录（`auth.json`、`models.json`、`sessions/` 及纯 Go SQLite/JSONL 持久库 `durable/state.db`）。可通过 `pipego serve --harness pi-embed|pi-durable|pi-rpc` 以 `inline`（模式 A）或 `worker`（模式 B）运行，并通过 `pipego agent login|logout|auth|sessions|approvals|approve|deny|pi` 管理凭证、会话、跨重启审批或透传完整 Pi CLI（详见 [Pi Agent Harness 指南](pi-harness.zh-CN.md)）。

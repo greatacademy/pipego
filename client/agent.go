@@ -11,7 +11,7 @@ import (
 )
 
 // AgentEvent represents a typed `agent.*` RTVI `server-message` emitted by a
-// PipeGo server connected to an Agent Harness (such as PiG / Pi).
+// PipeGo server connected to an Agent Harness (such as Pi).
 type AgentEvent struct {
 	Type string          `json:"t"`
 	Data json.RawMessage `json:"d,omitempty"`

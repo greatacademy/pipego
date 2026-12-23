@@ -14,11 +14,11 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/ai"
-	pigdurable "github.com/Pi-in-Go/PiG/durable"
+	pidurable "github.com/Pi-in-Go/PiG/durable"
 
 	"github.com/greatacademy/pipego/frames"
 	"github.com/greatacademy/pipego/harness"
-	pigdur "github.com/greatacademy/pipego/harness/pig/durable"
+	pidur "github.com/greatacademy/pipego/harness/pi/durable"
 	"github.com/greatacademy/pipego/pipeline"
 )
 
@@ -48,7 +48,7 @@ func TestDurableSQLiteModeAStreamingAndRTVIBridge(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, chunk := range []string{
 			`data: {"id":"cmpl-1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":"Hello from "},"finish_reason":null}]}` + "\n\n",
-			`data: {"id":"cmpl-1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"durable PiG!"},"finish_reason":null}]}` + "\n\n",
+			`data: {"id":"cmpl-1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"durable Pi!"},"finish_reason":null}]}` + "\n\n",
 			`data: {"id":"cmpl-1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n",
 			"data: [DONE]\n\n",
 		} {
@@ -77,8 +77,8 @@ func TestDurableSQLiteModeAStreamingAndRTVIBridge(t *testing.T) {
 	}
 
 	dbPath := filepath.Join(tmp, "durable", "state.db")
-	backend := pigdur.NewBackend(pigdur.Config{
-		StorageKind:               pigdur.StorageSQLite,
+	backend := pidur.NewBackend(pidur.Config{
+		StorageKind:               pidur.StorageSQLite,
 		StoragePath:               dbPath,
 		AgentDir:                  agentDir,
 		DisableBuiltinCodingTools: true,
@@ -128,7 +128,7 @@ func TestDurableSQLiteModeAStreamingAndRTVIBridge(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if !gotEnd || gotText != "Hello from durable PiG!" {
+	if !gotEnd || gotText != "Hello from durable Pi!" {
 		t.Fatalf("unexpected durable Mode A output: end=%v text=%q", gotEnd, gotText)
 	}
 
@@ -165,8 +165,8 @@ func TestDurableCrashRecoveryParkedApprovalAcrossRestart(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "durable", "recovery.db")
 
 	var ranCount atomic.Int32
-	newBashTool := func() *pigdurable.ToolRegistration {
-		return &pigdurable.ToolRegistration{
+	newBashTool := func() *pidurable.ToolRegistration {
+		return &pidurable.ToolRegistration{
 			Name:        "bash",
 			Description: "Run a shell command",
 			Parameters: map[string]any{
@@ -174,10 +174,10 @@ func TestDurableCrashRecoveryParkedApprovalAcrossRestart(t *testing.T) {
 				"properties": map[string]any{"command": map[string]any{"type": "string"}},
 				"required":   []any{"command"},
 			},
-			Execute: func(_ context.Context, args any, _ pigdurable.ToolExecutionApi) (pigdurable.ToolExecutionResult, error) {
+			Execute: func(_ context.Context, args any, _ pidurable.ToolExecutionApi) (pidurable.ToolExecutionResult, error) {
 				ranCount.Add(1)
 				cmd, _ := args.(map[string]any)["command"].(string)
-				return pigdurable.ToolExecutionResult{
+				return pidurable.ToolExecutionResult{
 					Output: []ai.ToolResultMessageContent{ai.TextContent{Text: "executed: " + cmd}},
 				}, nil
 			},
@@ -185,13 +185,13 @@ func TestDurableCrashRecoveryParkedApprovalAcrossRestart(t *testing.T) {
 	}
 
 	// Phase 1: Start first Backend, trigger risky bash call, observe parked approval.
-	backend1 := pigdur.NewBackend(pigdur.Config{
-		StorageKind:               pigdur.StorageSQLite,
+	backend1 := pidur.NewBackend(pidur.Config{
+		StorageKind:               pidur.StorageSQLite,
 		StoragePath:               dbPath,
 		Models:                    fauxModels(fauxToolStep("bash", map[string]any{"command": "rm -rf build"}, "call-1")),
 		DisableBuiltinCodingTools: true,
-		ExtraTools:                []*pigdurable.ToolRegistration{newBashTool()},
-		ApprovalPolicy:            pigdur.ApprovalRisky,
+		ExtraTools:                []*pidurable.ToolRegistration{newBashTool()},
+		ApprovalPolicy:            pidur.ApprovalRisky,
 	})
 
 	sess1, err := backend1.Open(t.Context(), harness.SessionOptions{
@@ -226,7 +226,7 @@ func TestDurableCrashRecoveryParkedApprovalAcrossRestart(t *testing.T) {
 	}
 
 	// Wait until the sleeping task is committed in SQLite.
-	var pending1 []pigdur.PendingApproval
+	var pending1 []pidur.PendingApproval
 	pollDeadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(pollDeadline) {
 		pending1, err = backend1.ListPendingApprovals(t.Context())
@@ -251,13 +251,13 @@ func TestDurableCrashRecoveryParkedApprovalAcrossRestart(t *testing.T) {
 	}
 
 	// Phase 3: Reopen brand-new Backend against the exact same SQLite DB.
-	backend2 := pigdur.NewBackend(pigdur.Config{
-		StorageKind:               pigdur.StorageSQLite,
+	backend2 := pidur.NewBackend(pidur.Config{
+		StorageKind:               pidur.StorageSQLite,
 		StoragePath:               dbPath,
 		Models:                    fauxModels(fauxTextStep("Cleaned after restart!")),
 		DisableBuiltinCodingTools: true,
-		ExtraTools:                []*pigdurable.ToolRegistration{newBashTool()},
-		ApprovalPolicy:            pigdur.ApprovalRisky,
+		ExtraTools:                []*pidurable.ToolRegistration{newBashTool()},
+		ApprovalPolicy:            pidur.ApprovalRisky,
 	})
 	defer func() { _ = backend2.Close() }()
 
@@ -335,16 +335,16 @@ func TestDurableCrashRecoveryParkedApprovalAcrossRestart(t *testing.T) {
 func TestDurableJSONLAndMemoryStorageBackends(t *testing.T) {
 	cases := []struct {
 		name string
-		kind pigdur.StorageKind
+		kind pidur.StorageKind
 		path string
 	}{
-		{name: "memory", kind: pigdur.StorageMemory},
-		{name: "jsonl", kind: pigdur.StorageJSONL, path: filepath.Join(t.TempDir(), "jsonl-store")},
+		{name: "memory", kind: pidur.StorageMemory},
+		{name: "jsonl", kind: pidur.StorageJSONL, path: filepath.Join(t.TempDir(), "jsonl-store")},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			b := pigdur.NewBackend(pigdur.Config{
+			b := pidur.NewBackend(pidur.Config{
 				StorageKind:               tc.kind,
 				StoragePath:               tc.path,
 				Models:                    fauxModels(fauxTextStep("ok-" + tc.name)),

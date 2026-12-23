@@ -1,22 +1,23 @@
-// Command pig-voice-agent demonstrates integrating PiG (Pi-in-Go) as an Agent
-// Harness inside a PipeGo voice server over PiG JSONL RPC (`harness/pig/rpc`),
+// Command pi-voice-agent demonstrates integrating Pi as an Agent Harness
+// inside a PipeGo voice server over Pi JSONL RPC (`harness/pi/rpc`),
 // supporting both Mode A (inline Processor) and Mode B (fast-voice foreground +
 // asynchronous background harness Worker).
 //
-// To embed PiG directly in-process inside a monolithic desktop/server binary
-// with an isolated application AppHome directory, swap `pigrpc.NewBackend` for
-// `pigembed.NewBackend` from `github.com/greatacademy/pipego/harness/pig/embed`.
+// To embed Pi directly in-process inside a monolithic desktop/server binary
+// with an isolated application AppHome directory, swap `pirpc.NewBackend` for
+// `piembed.NewBackend` from `github.com/greatacademy/pipego/harness/pi/embed`
+// (or `pidur.NewBackend` from `github.com/greatacademy/pipego/harness/pi/durable`).
 //
 // Usage:
 //
-//	# Mode A (inline, spawns `pig --mode rpc` subprocess):
-//	go run ./pig-voice-agent --mode inline --model openai/gpt-5
+//	# Mode A (inline, spawns `pi --mode rpc` subprocess):
+//	go run ./pi-voice-agent --mode inline --model openai/gpt-5
 //
-//	# Mode A against a shared `pig --mode rpc --listen /tmp/pig.sock` daemon:
-//	go run ./pig-voice-agent --mode inline --socket /tmp/pig.sock
+//	# Mode A against a shared `pi --mode rpc --listen /tmp/pi.sock` daemon:
+//	go run ./pi-voice-agent --mode inline --socket /tmp/pi.sock
 //
-//	# Mode B (fast foreground voice LLM + async background PiG Worker):
-//	go run ./pig-voice-agent --mode worker
+//	# Mode B (fast foreground voice LLM + async background Pi Worker):
+//	go run ./pi-voice-agent --mode worker
 package main
 
 import (
@@ -32,7 +33,7 @@ import (
 
 	"github.com/greatacademy/pipego/frames"
 	"github.com/greatacademy/pipego/harness"
-	pigrpc "github.com/greatacademy/pipego/harness/pig/rpc"
+	pirpc "github.com/greatacademy/pipego/harness/pi/rpc"
 	"github.com/greatacademy/pipego/llm"
 	"github.com/greatacademy/pipego/pipeline"
 	"github.com/greatacademy/pipego/providers/openai"
@@ -140,17 +141,17 @@ func main() {
 		addr       = flag.String("addr", ":7860", "HTTP/WebSocket listen address")
 		mode       = flag.String("mode", "inline", "Harness wiring mode: inline (Mode A) or worker (Mode B)")
 		workDir    = flag.String("cwd", ".", "Project working directory for the coding harness")
-		socket     = flag.String("socket", "", "Optional `pig --mode rpc --listen` Unix socket path")
-		pigBin     = flag.String("pig-bin", "pig", "Path to pig (or pi) executable when --socket is empty")
-		sessionDir = flag.String("session-dir", "", "Optional `--session-dir` passed to subprocess pig")
+		socket     = flag.String("socket", "", "Optional `pi --mode rpc --listen` Unix socket path")
+		piBin      = flag.String("pi-bin", "pi", "Path to pi executable when --socket is empty")
+		sessionDir = flag.String("session-dir", "", "Optional `--session-dir` passed to subprocess pi")
 		modelSpec  = flag.String("model", "", "Optional provider/model spec (e.g. openai/gpt-5)")
 	)
 	flag.Parse()
 
 	provider, model := splitModelSpec(*modelSpec)
-	backend := pigrpc.NewBackend(pigrpc.Config{
+	backend := pirpc.NewBackend(pirpc.Config{
 		SocketPath: *socket,
-		Command:    *pigBin,
+		Command:    *piBin,
 		SessionDir: *sessionDir,
 	})
 
@@ -218,7 +219,7 @@ func main() {
 		_ = srv.Shutdown(shutCtx)
 	}()
 
-	slog.Info("pig-voice-agent listening", "addr", *addr, "mode", *mode)
+	slog.Info("pi-voice-agent listening", "addr", *addr, "mode", *mode)
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		slog.Error("server exited", "error", err)
 		os.Exit(1)

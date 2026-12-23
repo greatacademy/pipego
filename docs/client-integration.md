@@ -331,7 +331,7 @@ Any language with a WebSocket library (Python, Rust, Node.js, `websocat`) can ta
 
 ## 7. Agent Harness & Desktop App UI Protocol (`agent.*` over RTVI)
 
-When pairing PipeGo with an Agent Harness (`harness/pig/rpc` or embedded `harness/pig/embed` via PiG), **no client SDK fork is required**. Official Pipecat JS/React/iOS/Android/C++ SDKs and PipeGo's Go `client` exchange structured `agent.*` events over standard RTVI v1.0 `server-message` / `client-message` channels:
+When pairing PipeGo with a Pi Agent Harness (`harness/pi/rpc`, `harness/pi/embed`, or `harness/pi/durable` — see [Pi Agent Harness Guide](pi-harness.md)), **no client SDK fork is required**. Official Pipecat JS/React/iOS/Android/C++ SDKs and PipeGo's Go `client` exchange structured `agent.*` events over standard RTVI v1.0 `server-message` / `client-message` channels:
 
 | Direction | Subtype (`t`) | Purpose |
 | :--- | :--- | :--- |
@@ -346,4 +346,4 @@ When pairing PipeGo with an Agent Harness (`harness/pig/rpc` or embedded `harnes
 | Client → Server (`client-message`) | `agent.session.list` / `agent.session.switch` / `agent.session.fork` | Sidebar session history (from isolated `AppHome.SessionDir`) and branching |
 | Client → Server (`client-message`) | `agent.state` / `agent.stats` / `agent.compact` / `agent.model.set` / `agent.thinking.set` | Live model, reasoning effort, token/cost meter, and compaction controls |
 
-In Go clients (`client`), use the typed helpers (`client.ParseAgentEvent`, `c.SteerAgent`, `c.ApproveAgentUI`, `c.ListAgentSessions`). In React/Desktop apps (Wails, Tauri, Electron), subscribe via `useRTVIClientEvent(RTVIEvent.ServerMessage, ...)` and send responses with `client.sendClientMessage("agent.ui.response", ...)`.
+In Go clients (`client`), use the typed helpers (`client.ParseAgentEvent`, `c.SteerAgent`, `c.ApproveAgentUI`, `c.ListAgentSessions`). In React/Desktop apps (Wails, Tauri, Electron), subscribe via `useRTVIClientEvent(RTVIEvent.ServerMessage, ...)` and send responses with `client.sendClientMessage("agent.ui.response", ...)` to build a unified voice-and-agent workbench.

@@ -47,10 +47,6 @@ jobs:
             ext: ""
             archive: tar.gz
           - goos: darwin
-            goarch: amd64
-            ext: ""
-            archive: tar.gz
-          - goos: darwin
             goarch: arm64
             ext: ""
             archive: tar.gz
@@ -103,19 +99,35 @@ jobs:
         include:
           - runner: ubuntu-latest
             os_label: linux_amd64
+            lib_prefix: lib
             lib_ext: so
+            archive: tar.gz
           - runner: ubuntu-24.04-arm
             os_label: linux_arm64
+            lib_prefix: lib
             lib_ext: so
+            archive: tar.gz
           - runner: macos-latest
             os_label: darwin_arm64
+            lib_prefix: lib
             lib_ext: dylib
+            archive: tar.gz
+          - runner: windows-latest
+            os_label: windows_amd64
+            lib_prefix: ""
+            lib_ext: dll
+            archive: zip
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.resolve-tag.outputs.tag }}
-      - uses: dtolnay/rust-toolchain@1.99
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install 1.99 --profile default
+          rustup default 1.99
       - name: Build native cdylib bridges (smartturn, moq, daily)
+        shell: bash
         env:
           VERSION: ${{ needs.resolve-tag.outputs.tag }}
         run: |
@@ -125,12 +137,16 @@ jobs:
           cargo build --manifest-path smartturn/rust/Cargo.toml --release --locked
           cargo build --manifest-path transports/moq/rust/Cargo.toml --release --locked
           cargo build --manifest-path transports/daily/rust/Cargo.toml --release --locked
-          cp "smartturn/rust/target/release/libpipego_smartturn.${{ matrix.lib_ext }}" "${STAGE}/"
-          cp "transports/moq/rust/target/release/libpipego_moq.${{ matrix.lib_ext }}" "${STAGE}/"
-          cp "transports/daily/rust/target/release/libpipego_daily.${{ matrix.lib_ext }}" "${STAGE}/"
+          cp "smartturn/rust/target/release/${{ matrix.lib_prefix }}pipego_smartturn.${{ matrix.lib_ext }}" "${STAGE}/"
+          cp "transports/moq/rust/target/release/${{ matrix.lib_prefix }}pipego_moq.${{ matrix.lib_ext }}" "${STAGE}/"
+          cp "transports/daily/rust/target/release/${{ matrix.lib_prefix }}pipego_daily.${{ matrix.lib_ext }}" "${STAGE}/"
           cp smartturn/assets/smart-turn-v3.2-cpu.onnx "${STAGE}/"
           cp LICENSE "${STAGE}/"
-          tar -C dist -czf "artifacts/pipego-native-libs_${VERSION}_${{ matrix.os_label }}.tar.gz" "pipego-native-libs_${VERSION}_${{ matrix.os_label }}"
+          if [ "${{ matrix.archive }}" = "zip" ]; then
+            pwsh -NoProfile -Command "Compress-Archive -Path '${STAGE}' -DestinationPath 'artifacts/pipego-native-libs_${VERSION}_${{ matrix.os_label }}.zip' -Force"
+          else
+            tar -C dist -czf "artifacts/pipego-native-libs_${VERSION}_${{ matrix.os_label }}.tar.gz" "pipego-native-libs_${VERSION}_${{ matrix.os_label }}"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: native-libs-${{ matrix.os_label }}

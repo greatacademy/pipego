@@ -331,7 +331,7 @@ PipeGo 提供零 CGO 的纯 Go 客户端库 `client`，适用于 Go 微服务、
 
 ## 7. Agent Harness 与桌面端工作台协议（基于 RTVI `agent.*`）
 
-将 PipeGo 与 Agent Harness（根模块 `harness/pig/rpc` 或可选子模块 `harness/pig/embed` 进程内嵌入 PiG）结合时，**无需修改或 fork 任何官方客户端 SDK**。所有 Pipecat 官方 SDK（JS、React、iOS、Android、C++）及 PipeGo Go `client` 均直接通过标准 RTVI v1.0 的 `server-message` / `client-message` 通道收发结构化 `agent.*` 事件：
+将 PipeGo 与 Pi Agent Harness（根模块 `harness/pi/rpc`、可选子模块 `harness/pi/embed` 或 `harness/pi/durable`，详见 [Pi Agent Harness 指南](pi-harness.zh-CN.md)）结合时，**无需修改或 fork 任何官方客户端 SDK**。所有 Pipecat 官方 SDK（JS、React、iOS、Android、C++）及 PipeGo Go `client` 均直接通过标准 RTVI v1.0 的 `server-message` / `client-message` 通道收发结构化 `agent.*` 事件：
 
 | 方向 | 子类型（`t`） | 用途 |
 | :--- | :--- | :--- |
@@ -346,4 +346,4 @@ PipeGo 提供零 CGO 的纯 Go 客户端库 `client`，适用于 Go 微服务、
 | 客户端 → 服务端（`client-message`） | `agent.session.list` / `agent.session.switch` / `agent.session.fork` | 侧边栏历史会话列表（源自隔离 `AppHome.SessionDir`）与分支切换 |
 | 客户端 → 服务端（`client-message`） | `agent.state` / `agent.stats` / `agent.compact` / `agent.model.set` / `agent.thinking.set` | 模型/思考深度切换、Token/费用监控与上下文压缩 |
 
-Go 客户端可直接使用强类型辅助方法（`client.ParseAgentEvent`、`c.SteerAgent`、`c.ApproveAgentUI`、`c.ListAgentSessions`）；React / 桌面端（Wails、Tauri、Electron）直接使用官方 SDK 的 `useRTVIClientEvent(RTVIEvent.ServerMessage, ...)` 与 `client.sendClientMessage("agent.ui.response", ...)` 即可实现类似 ChatGPT + Codex 的语音与执行双通道工作台。
+Go 客户端可直接使用强类型辅助方法（`client.ParseAgentEvent`、`c.SteerAgent`、`c.ApproveAgentUI`、`c.ListAgentSessions`）；React / 桌面端（Wails、Tauri、Electron）直接使用官方 SDK 的 `useRTVIClientEvent(RTVIEvent.ServerMessage, ...)` 与 `client.sendClientMessage("agent.ui.response", ...)` 即可构建语音与 Agent 执行双通道工作台。

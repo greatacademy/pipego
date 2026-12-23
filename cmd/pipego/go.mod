@@ -6,8 +6,8 @@ require (
 	github.com/Pi-in-Go/PiG v0.9.5
 	github.com/greatacademy/pipego v0.1.1
 	github.com/greatacademy/pipego/dsp v0.1.1
-	github.com/greatacademy/pipego/harness/pig/durable v0.1.1
-	github.com/greatacademy/pipego/harness/pig/embed v0.1.1
+	github.com/greatacademy/pipego/harness/pi/durable v0.1.1
+	github.com/greatacademy/pipego/harness/pi/embed v0.1.1
 	github.com/greatacademy/pipego/smartturn v0.1.1
 	github.com/greatacademy/pipego/transports/sip v0.1.1
 	github.com/greatacademy/pipego/transports/webrtc v0.1.1
@@ -88,6 +88,6 @@ replace (
 	github.com/greatacademy/pipego/transports/webrtc => ../../transports/webrtc
 )
 
-replace github.com/greatacademy/pipego/harness/pig/embed => ../../harness/pig/embed
+replace github.com/greatacademy/pipego/harness/pi/embed => ../../harness/pi/embed
 
-replace github.com/greatacademy/pipego/harness/pig/durable => ../../harness/pig/durable
+replace github.com/greatacademy/pipego/harness/pi/durable => ../../harness/pi/durable

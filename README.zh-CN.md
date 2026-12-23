@@ -20,13 +20,14 @@ go get github.com/greatacademy/pipego/smartturn@v0.1.1
 go install github.com/greatacademy/pipego/cmd/pipego@v0.1.1
 ```
 
-预构建跨平台 CLI 压缩包（`linux`、`darwin`、`windows`）以及可选原生 Rust 动态库桥接（`libpipego_smartturn`、`libpipego_moq`、`libpipego_daily`）均发布在 [GitHub Releases](https://github.com/greatacademy/pipego/releases)。
+预构建跨平台 CLI 压缩包（`linux/amd64`、`linux/arm64`、`darwin/arm64`、`windows/amd64`）以及可选原生 Rust 动态库桥接（`pipego_smartturn`、`pipego_moq`、`pipego_daily`，覆盖 Linux、macOS Apple Silicon 与 Windows）均发布在 [GitHub Releases](https://github.com/greatacademy/pipego/releases)。
 
-`pipego` CLI 支持分层主目录（`--home` > `PIPEGO_HOME` > `$XDG_CONFIG_HOME/pipego` > `~/.pipego`），用于存放可选全局默认配置（`config.yaml`）、自动发现的本地模型与原生动态库（`models/lib/`）、按需开启的会话录制/上传/评测报告（`--record`、`--uploads`、`--save-reports auto`），以及内置 PiG Agent Harness（`pipego serve --harness pig-embed|pig-durable|pig-rpc`、`pipego agent login|auth|sessions|approvals|approve|deny|pig`）。运行 `pipego doctor` 可一键诊断本地环境。
+`pipego` CLI 支持分层主目录（`--home` > `PIPEGO_HOME` > `$XDG_CONFIG_HOME/pipego` > `~/.pipego`），用于存放可选全局默认配置（`config.yaml`）、自动发现的本地模型与原生动态库（`models/lib/`）、按需开启的会话录制/上传/评测报告（`--record`、`--uploads`、`--save-reports auto`），以及内置 Pi Agent Harness（`pipego serve --harness pi-embed|pi-durable|pi-rpc`、`pipego agent login|auth|sessions|approvals|approve|deny|pi`）。运行 `pipego doctor` 可一键诊断本地环境。
 
 ## 文档
 
 - [架构与可行性蓝图](docs/architecture.zh-CN.md)
+- [Pi Agent Harness 使用与架构指南](docs/pi-harness.zh-CN.md)
 - [Pipecat 功能与测试对照表](docs/pipecat-parity.zh-CN.md)
 - [LiveKit 与 LiveKit Agents 借鉴设计](docs/livekit-inspirations.zh-CN.md)
 - [客户端接入指南](docs/client-integration.zh-CN.md)

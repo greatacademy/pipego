@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	pigdurable "github.com/Pi-in-Go/PiG/durable"
+	pidurable "github.com/Pi-in-Go/PiG/durable"
 	durableharness "github.com/Pi-in-Go/PiG/durable/harness"
 	"github.com/Pi-in-Go/PiG/schema"
 )
@@ -50,7 +50,7 @@ type approvalDecision struct {
 	Allow bool `json:"allow"`
 }
 
-var approvalSignal = pigdurable.DefineSignal(pigdurable.SignalDefinition[approvalDecision]{
+var approvalSignal = pidurable.DefineSignal(pidurable.SignalDefinition[approvalDecision]{
 	Name:    "pipego.approvals.decision",
 	Version: 1,
 	Schema:  schema.Obj(schema.Properties{schema.Prop("allow", schema.Bool())}),
@@ -65,7 +65,7 @@ func normalizeApprovalPolicy(p ApprovalPolicy) (ApprovalPolicy, error) {
 	case ApprovalAll:
 		return ApprovalAll, nil
 	default:
-		return "", fmt.Errorf("harness/pig/durable: unsupported approval policy %q (choose none, risky, or all)", p)
+		return "", fmt.Errorf("harness/pi/durable: unsupported approval policy %q (choose none, risky, or all)", p)
 	}
 }
 
@@ -78,7 +78,7 @@ func defaultRiskyToolPredicate(toolName string, _ map[string]any) bool {
 	}
 }
 
-func computeApprovalKey(taskID pigdurable.TaskId, toolName string, args map[string]any) string {
+func computeApprovalKey(taskID pidurable.TaskId, toolName string, args map[string]any) string {
 	raw, _ := json.Marshal(args)
 	sum := sha256.Sum256(fmt.Appendf(nil, "%d:%s:%s", taskID, toolName, raw))
 	return fmt.Sprintf("appr-%d-%s", taskID, hex.EncodeToString(sum[:6]))
@@ -104,7 +104,7 @@ func newApprovalExtension(
 	predicate func(toolName string, args map[string]any) bool,
 	timeout time.Duration,
 	onPending func(PendingApproval),
-) *pigdurable.Extension {
+) *pidurable.Extension {
 	if timeout <= 0 {
 		timeout = defaultApprovalTT
 	}
@@ -124,16 +124,16 @@ func newApprovalExtension(
 		}
 	}
 
-	return &pigdurable.Extension{
+	return &pidurable.Extension{
 		Name: "pipego.approvals",
-		Hooks: []pigdurable.HookRegistration{
+		Hooks: []pidurable.HookRegistration{
 			durableharness.Hook(durableharness.ToolTask, &durableharness.ToolHooks{
 				BeforeTool: func(ctx context.Context, call durableharness.ToolHookCall, api durableharness.HookApi) (*durableharness.BeforeToolResult, error) {
 					if !shouldGate(call.Name, call.Arguments) {
 						return nil, nil
 					}
 					key := computeApprovalKey(api.TaskId(), call.Name, call.Arguments)
-					state, err := pigdurable.ReadSignal(ctx, api, approvalSignal, key)
+					state, err := pidurable.ReadSignal(ctx, api, approvalSignal, key)
 					if err != nil {
 						return nil, err
 					}
@@ -173,12 +173,12 @@ func newApprovalExtension(
 						}
 						return &durableharness.BeforeToolResult{
 							Sleep: &durableharness.GateSleep{
-								Signals: []pigdurable.SignalKey{approvalSignal.Key(key)},
+								Signals: []pidurable.SignalKey{approvalSignal.Key(key)},
 								Until:   &until,
 							},
 						}, nil
 					}
-					if state.Kind == pigdurable.SignalStateExpired {
+					if state.Kind == pidurable.SignalStateExpired {
 						msg := "Approval timed out"
 						return &durableharness.BeforeToolResult{Block: &msg}, nil
 					}
@@ -228,7 +228,7 @@ func extractPendingApprovals(ins durableharness.HarnessInspection) []PendingAppr
 			continue
 		}
 		// Skip once an approval decision or expiry signal has already been recorded.
-		if sigState, sErr := pigdurable.ReadSignalMemo(t.Record.Memos, approvalSignal, meta.ID); sErr == nil && sigState != nil {
+		if sigState, sErr := pidurable.ReadSignalMemo(t.Record.Memos, approvalSignal, meta.ID); sErr == nil && sigState != nil {
 			continue
 		}
 		var exp *time.Time

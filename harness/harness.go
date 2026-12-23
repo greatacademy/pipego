@@ -202,7 +202,7 @@ type Session interface {
 	Close() error
 }
 
-// Backend opens harness Sessions (e.g. harness/pig/rpc or harness/pig/embed).
+// Backend opens harness Sessions (e.g. harness/pi/rpc, harness/pi/embed, or harness/pi/durable).
 type Backend interface {
 	Open(ctx context.Context, opts SessionOptions) (Session, error)
 }
