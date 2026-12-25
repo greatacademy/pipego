@@ -31,15 +31,18 @@ const (
 	STTSpeechmatics STTVendor = "speechmatics"
 )
 
-// STTConfig configures a Gladia, Soniox, or Speechmatics STT processor.
+// STTConfig configures a Gladia, Soniox, or Speechmatics batch STT processor.
 type STTConfig struct {
-	Vendor     STTVendor
-	APIKey     string
-	BaseURL    string
-	Model      string
-	Language   string
-	SampleRate int
-	HTTPClient *http.Client
+	Vendor          STTVendor
+	APIKey          string
+	BaseURL         string
+	Model           string
+	Language        string
+	LanguageHints   []string
+	ContextTerms    []string
+	AdditionalVocab []string
+	SampleRate      int
+	HTTPClient      *http.Client
 }
 
 // STTService segments spoken user audio between UserStartedSpeakingFrame and
@@ -145,14 +148,21 @@ func (s *STTService) transcribe(ctx context.Context, pcm []byte, sampleRate int)
 	case STTSoniox:
 		model := s.cfg.Model
 		if model == "" {
-			model = "stt-rt-preview"
+			model = "stt-rt-v5"
 		}
-		body, err := json.Marshal(map[string]any{
+		payload := map[string]any{
 			"model":      model,
 			"language":   s.cfg.Language,
 			"audio_b64":  base64.StdEncoding.EncodeToString(wav),
 			"audio_type": "wav",
-		})
+		}
+		if len(s.cfg.LanguageHints) > 0 {
+			payload["language_hints"] = s.cfg.LanguageHints
+		}
+		if len(s.cfg.ContextTerms) > 0 {
+			payload["context"] = map[string]any{"terms": s.cfg.ContextTerms}
+		}
+		body, err := json.Marshal(payload)
 		if err != nil {
 			return "", err
 		}
