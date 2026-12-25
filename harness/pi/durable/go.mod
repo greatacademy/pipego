@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/Pi-in-Go/PiG v0.9.5
-	github.com/greatacademy/pipego v0.3.0
+	github.com/greatacademy/pipego v0.3.1
 )
 
 require (
@@ -40,5 +40,3 @@ require (
 	modernc.org/memory v1.12.1 // indirect
 	modernc.org/sqlite v1.62.0 // indirect
 )
-
-replace github.com/greatacademy/pipego => ../../..

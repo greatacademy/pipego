@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/emiago/sipgo v1.7.5
-	github.com/greatacademy/pipego v0.3.0
+	github.com/greatacademy/pipego v0.3.1
 	github.com/pion/rtp v1.10.6
 	github.com/pion/srtp/v3 v3.1.3
 )
@@ -25,5 +25,3 @@ require (
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 )
-
-replace github.com/greatacademy/pipego => ../..

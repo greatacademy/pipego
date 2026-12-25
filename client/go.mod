@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/coder/websocket v1.8.17
-	github.com/greatacademy/pipego v0.3.0
+	github.com/greatacademy/pipego v0.3.1
 	github.com/pion/webrtc/v4 v4.2.30
 )
 
@@ -33,5 +33,3 @@ require (
 	golang.org/x/time v0.16.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
-
-replace github.com/greatacademy/pipego => ..

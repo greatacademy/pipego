@@ -10,7 +10,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const defaultPipegoVersion = "v0.3.0"
+const defaultPipegoVersion = "v0.3.1"
 
 type initOptions struct {
 	Name              string
