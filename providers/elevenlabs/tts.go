@@ -23,6 +23,7 @@ type TTSConfig struct {
 	APIKey            string
 	VoiceID           string
 	ModelID           string
+	Language          string
 	SampleRate        int
 	URL               string
 	KeepaliveInterval time.Duration
@@ -62,17 +63,28 @@ func NewTTSService(cfg TTSConfig) *TTSService {
 		cfg.ExpressionAdapter = llm.NewElevenLabsExpressionAdapter()
 	}
 	if cfg.URL == "" {
+		q := url.Values{}
+		q.Set("model_id", cfg.ModelID)
+		q.Set("output_format", fmt.Sprintf("pcm_%d", cfg.SampleRate))
+		if cfg.Language != "" {
+			q.Set("language_code", cfg.Language)
+		}
 		u := url.URL{
 			Scheme:   "wss",
 			Host:     "api.elevenlabs.io",
 			Path:     fmt.Sprintf("/v1/text-to-speech/%s/stream-input", cfg.VoiceID),
-			RawQuery: fmt.Sprintf("model_id=%s&output_format=pcm_%d", url.QueryEscape(cfg.ModelID), cfg.SampleRate),
+			RawQuery: q.Encode(),
 		}
 		cfg.URL = u.String()
 	}
 	s := &TTSService{cfg: cfg}
 	s.BaseProcessor = pipeline.NewBaseProcessor("ElevenLabsTTSService", s.handleFrame)
 	return s
+}
+
+// EndpointURL returns the resolved ElevenLabs TTS WebSocket URL.
+func (s *TTSService) EndpointURL() string {
+	return s.cfg.URL
 }
 
 func (s *TTSService) dialAndBOS(ctx context.Context) (*ws.Conn, error) {

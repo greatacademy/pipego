@@ -7,24 +7,30 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 
-	"github.com/greatacademy/pipego/frames"
-	"github.com/greatacademy/pipego/pipeline"
+	"github.com/greatacademy/pipego/llm"
 )
 
 // TTSConfig configures a Deepgram Aura streaming HTTP TTS processor.
 type TTSConfig struct {
-	APIKey     string
-	Model      string
-	SampleRate int
-	BaseURL    string
-	HTTPClient *http.Client
+	APIKey            string
+	Model             string
+	SampleRate        int
+	BaseURL           string
+	HTTPClient        *http.Client
+	ExpressionAdapter *llm.ExpressionAdapter
+	TextTransform     func(string) string
+	Options           []llm.BaseTTSOption
 }
 
-// TTSService synthesizes text into linear16 PCM audio via Deepgram Aura.
+// TTSService synthesizes text into linear16 PCM audio via Deepgram Aura using
+// llm.BaseTTSService for sentence aggregation, text transformation, and
+// interruption-aware cancellation.
 type TTSService struct {
-	*pipeline.BaseProcessor
+	*llm.BaseTTSService
 	cfg    TTSConfig
 	client *http.Client
 }
@@ -45,43 +51,31 @@ func NewTTSService(cfg TTSConfig) *TTSService {
 		client = &http.Client{Timeout: 0}
 	}
 	s := &TTSService{cfg: cfg, client: client}
-	s.BaseProcessor = pipeline.NewBaseProcessor("DeepgramTTSService", s.handleFrame)
+
+	opts := make([]llm.BaseTTSOption, 0, len(cfg.Options)+2)
+	if cfg.ExpressionAdapter != nil {
+		opts = append(opts, llm.WithTTSExpressionAdapter(cfg.ExpressionAdapter))
+	}
+	if cfg.TextTransform != nil {
+		opts = append(opts, llm.WithTTSTextTransform(cfg.TextTransform))
+	}
+	opts = append(opts, cfg.Options...)
+
+	s.BaseTTSService = llm.NewBaseTTSService("DeepgramTTSService", cfg.Model, cfg.SampleRate, s.synthesize, opts...)
 	return s
 }
 
-func (s *TTSService) handleFrame(ctx context.Context, frame frames.Frame, dir pipeline.Direction) error {
-	if dir != pipeline.Downstream {
-		return s.PushFrame(ctx, frame, dir)
-	}
-	var text string
-	switch f := frame.(type) {
-	case *frames.TTSSpeakFrame:
-		text = f.Text
-	case *frames.LLMTextFrame:
-		if !f.SkipTTS {
-			text = f.Text
-		}
-	default:
-		return s.PushFrame(ctx, frame, dir)
-	}
-	if strings.TrimSpace(text) == "" {
-		return nil
-	}
-	s.GoTurn(func(turnCtx context.Context) {
-		if err := s.synthesize(turnCtx, text); err != nil && turnCtx.Err() == nil {
-			_ = s.PushError(context.Background(), "deepgram tts failed", err, false)
-		}
-	})
-	return nil
-}
-
-func (s *TTSService) synthesize(ctx context.Context, text string) error {
+func (s *TTSService) synthesize(ctx context.Context, text string, emit func([]byte) error) error {
 	payload, err := json.Marshal(map[string]string{"text": text})
 	if err != nil {
 		return err
 	}
-	endpoint := fmt.Sprintf("%s/speak?model=%s&encoding=linear16&sample_rate=%d",
-		strings.TrimRight(s.cfg.BaseURL, "/"), s.cfg.Model, s.cfg.SampleRate)
+	q := url.Values{}
+	q.Set("model", s.cfg.Model)
+	q.Set("encoding", "linear16")
+	q.Set("sample_rate", strconv.Itoa(s.cfg.SampleRate))
+	endpoint := strings.TrimRight(s.cfg.BaseURL, "/") + "/speak?" + q.Encode()
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return err
@@ -95,17 +89,12 @@ func (s *TTSService) synthesize(ctx context.Context, text string) error {
 	if err != nil {
 		return fmt.Errorf("deepgram tts request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("deepgram tts status %d: %s", resp.StatusCode, strings.TrimSpace(string(errBody)))
 	}
-
-	_ = s.PushFrame(ctx, frames.NewTTSStartedFrame(""), pipeline.Downstream)
-	defer func() {
-		_ = s.PushFrame(ctx, frames.NewTTSStoppedFrame(""), pipeline.Downstream)
-	}()
 
 	buf := make([]byte, 4096)
 	for {
@@ -113,7 +102,7 @@ func (s *TTSService) synthesize(ctx context.Context, text string) error {
 		if n > 0 {
 			chunk := make([]byte, n)
 			copy(chunk, buf[:n])
-			if err := s.PushFrame(ctx, frames.NewTTSAudioRawFrame(chunk, s.cfg.SampleRate, 1), pipeline.Downstream); err != nil {
+			if err := emit(chunk); err != nil {
 				return err
 			}
 		}

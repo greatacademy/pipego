@@ -24,6 +24,7 @@ type TTSConfig struct {
 	APIKey            string
 	ModelID           string
 	VoiceID           string
+	Language          string
 	SampleRate        int
 	URL               string
 	KeepaliveInterval time.Duration
@@ -229,7 +230,7 @@ func (s *TTSService) sendTranscript(ctx context.Context, raw string, cont bool) 
 		return nil
 	}
 	_ = s.PushFrame(ctx, frames.NewTTSTextFrame(raw), pipeline.Downstream)
-	req, err := json.Marshal(map[string]any{
+	payload := map[string]any{
 		"context_id":     ctxID,
 		"model_id":       s.cfg.ModelID,
 		"transcript":     text,
@@ -241,7 +242,11 @@ func (s *TTSService) sendTranscript(ctx context.Context, raw string, cont bool) 
 			"encoding":    "pcm_s16le",
 			"sample_rate": s.cfg.SampleRate,
 		},
-	})
+	}
+	if s.cfg.Language != "" {
+		payload["language"] = s.cfg.Language
+	}
+	req, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}

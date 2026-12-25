@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -179,5 +180,57 @@ func TestDeepgramReconnectAndKeepalive(t *testing.T) {
 	case <-keepaliveSeen:
 	default:
 		t.Fatalf("expected KeepAlive message on reconnected socket")
+	}
+}
+
+func TestDeepgramSTTKeytermsMultiLanguageAndTTSTextTransform(t *testing.T) {
+	stt := deepgram.NewSTTService(deepgram.STTConfig{
+		APIKey:   "dg-key",
+		Model:    "nova-3",
+		Language: "multi",
+		Keyterms: []string{"盗梦空间", "Christopher Nolan", "  "},
+	})
+	u, err := url.Parse(stt.EndpointURL())
+	if err != nil {
+		t.Fatalf("parse EndpointURL: %v", err)
+	}
+	if got := u.Query().Get("language"); got != "multi" {
+		t.Fatalf("language = %q, want %q", got, "multi")
+	}
+	kt := u.Query()["keyterm"]
+	if len(kt) != 2 || kt[0] != "盗梦空间" || kt[1] != "Christopher Nolan" {
+		t.Fatalf("keyterms = %#v, want [盗梦空间 Christopher Nolan]", kt)
+	}
+
+	gotText := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Text string `json:"text"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		gotText <- body.Text
+		_, _ = w.Write([]byte{1, 2, 3, 4})
+	}))
+	defer srv.Close()
+
+	tts := deepgram.NewTTSService(deepgram.TTSConfig{
+		APIKey:        "dg-key",
+		BaseURL:       srv.URL,
+		TextTransform: strings.ToUpper,
+	})
+	p := pipeline.New(tts)
+	if err := p.Start(t.Context()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() { _ = p.Stop(context.Background()) }()
+
+	_ = p.QueueFrame(t.Context(), frames.NewTTSSpeakFrame("hello aura"), pipeline.Downstream)
+	select {
+	case txt := <-gotText:
+		if txt != "HELLO AURA" {
+			t.Fatalf("transformed text = %q, want %q", txt, "HELLO AURA")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for Deepgram TTS request")
 	}
 }

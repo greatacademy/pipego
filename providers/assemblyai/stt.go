@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,6 +20,9 @@ import (
 // STTConfig configures an AssemblyAI Universal-Streaming WebSocket v3 STT processor.
 type STTConfig struct {
 	APIKey           string
+	Model            string
+	Language         string
+	KeytermsPrompt   []string
 	SampleRate       int
 	URL              string
 	ReconnectBackoff time.Duration
@@ -42,11 +48,40 @@ func NewSTTService(cfg STTConfig) *STTService {
 		cfg.ReconnectBackoff = 100 * time.Millisecond
 	}
 	if cfg.URL == "" {
-		cfg.URL = fmt.Sprintf("wss://streaming.assemblyai.com/v3/ws?sample_rate=%d", cfg.SampleRate)
+		cfg.URL = buildAssemblyAIURL("wss://streaming.assemblyai.com/v3/ws", cfg)
 	}
 	s := &STTService{cfg: cfg}
 	s.BaseProcessor = pipeline.NewBaseProcessor("AssemblyAISTTService", s.handleFrame)
 	return s
+}
+
+// EndpointURL returns the resolved AssemblyAI WebSocket URL including query parameters.
+func (s *STTService) EndpointURL() string {
+	return s.cfg.URL
+}
+
+func buildAssemblyAIURL(base string, cfg STTConfig) string {
+	q := url.Values{}
+	q.Set("sample_rate", strconv.Itoa(cfg.SampleRate))
+	q.Set("encoding", "pcm_s16le")
+	if cfg.Model != "" {
+		q.Set("speech_model", cfg.Model)
+	}
+	if cfg.Language != "" {
+		q.Set("language_code", cfg.Language)
+	}
+	var terms []string
+	for _, t := range cfg.KeytermsPrompt {
+		if trimmed := strings.TrimSpace(t); trimmed != "" {
+			terms = append(terms, trimmed)
+		}
+	}
+	if len(terms) > 0 {
+		if b, err := json.Marshal(terms); err == nil {
+			q.Set("keyterms_prompt", string(b))
+		}
+	}
+	return base + "?" + q.Encode()
 }
 
 func (s *STTService) dial(ctx context.Context) (*ws.Conn, error) {
@@ -176,10 +211,14 @@ func (s *STTService) readLoop(ctx context.Context) {
 		if ev.Type != "Turn" || ev.Transcript == "" {
 			continue
 		}
+		lang := s.cfg.Language
+		if lang == "" {
+			lang = "en"
+		}
 		if ev.EndOfTurn {
-			_ = s.PushFrame(ctx, frames.NewTranscriptionFrame(ev.Transcript, "", "en"), pipeline.Downstream)
+			_ = s.PushFrame(ctx, frames.NewTranscriptionFrame(ev.Transcript, "", lang), pipeline.Downstream)
 		} else {
-			_ = s.PushFrame(ctx, frames.NewInterimTranscriptionFrame(ev.Transcript, "", "en"), pipeline.Downstream)
+			_ = s.PushFrame(ctx, frames.NewInterimTranscriptionFrame(ev.Transcript, "", lang), pipeline.Downstream)
 		}
 	}
 }

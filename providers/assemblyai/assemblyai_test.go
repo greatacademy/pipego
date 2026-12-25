@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -63,5 +64,33 @@ func TestAssemblyAIStreamingSTT(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatalf("timed out waiting for AssemblyAI transcript")
+	}
+}
+
+func TestAssemblyAIURLParamsModelLanguageAndKeyterms(t *testing.T) {
+	stt := assemblyai.NewSTTService(assemblyai.STTConfig{
+		APIKey:         "aai-key",
+		Model:          "universal-3-6-pro",
+		Language:       "zh",
+		KeytermsPrompt: []string{"流浪地球", "Interstellar"},
+		SampleRate:     16000,
+	})
+	u, err := url.Parse(stt.EndpointURL())
+	if err != nil {
+		t.Fatalf("parse EndpointURL: %v", err)
+	}
+	q := u.Query()
+	if got := q.Get("speech_model"); got != "universal-3-6-pro" {
+		t.Fatalf("speech_model = %q, want universal-3-6-pro", got)
+	}
+	if got := q.Get("language_code"); got != "zh" {
+		t.Fatalf("language_code = %q, want zh", got)
+	}
+	var terms []string
+	if err := json.Unmarshal([]byte(q.Get("keyterms_prompt")), &terms); err != nil {
+		t.Fatalf("unmarshal keyterms_prompt %q: %v", q.Get("keyterms_prompt"), err)
+	}
+	if len(terms) != 2 || terms[0] != "流浪地球" || terms[1] != "Interstellar" {
+		t.Fatalf("keyterms_prompt = %#v", terms)
 	}
 }

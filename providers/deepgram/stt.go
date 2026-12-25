@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,6 +23,7 @@ type STTConfig struct {
 	Model             string
 	Language          string
 	SampleRate        int
+	Keyterms          []string
 	URL               string
 	KeepaliveInterval time.Duration
 	ReconnectBackoff  time.Duration
@@ -54,14 +58,31 @@ func NewSTTService(cfg STTConfig) *STTService {
 		cfg.ReconnectBackoff = 100 * time.Millisecond
 	}
 	if cfg.URL == "" {
-		cfg.URL = fmt.Sprintf(
-			"wss://api.deepgram.com/v1/listen?model=%s&language=%s&encoding=linear16&sample_rate=%d&interim_results=true",
-			cfg.Model, cfg.Language, cfg.SampleRate,
-		)
+		cfg.URL = buildSTTURL("wss://api.deepgram.com/v1/listen", cfg)
 	}
 	s := &STTService{cfg: cfg}
 	s.BaseProcessor = pipeline.NewBaseProcessor("DeepgramSTTService", s.handleFrame)
 	return s
+}
+
+// EndpointURL returns the resolved Deepgram WebSocket URL including query parameters.
+func (s *STTService) EndpointURL() string {
+	return s.cfg.URL
+}
+
+func buildSTTURL(base string, cfg STTConfig) string {
+	q := url.Values{}
+	q.Set("model", cfg.Model)
+	q.Set("language", cfg.Language)
+	q.Set("encoding", "linear16")
+	q.Set("sample_rate", strconv.Itoa(cfg.SampleRate))
+	q.Set("interim_results", "true")
+	for _, term := range cfg.Keyterms {
+		if trimmed := strings.TrimSpace(term); trimmed != "" {
+			q.Add("keyterm", trimmed)
+		}
+	}
+	return base + "?" + q.Encode()
 }
 
 func (s *STTService) dial(ctx context.Context) (*ws.Conn, error) {
