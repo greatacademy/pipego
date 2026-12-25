@@ -79,3 +79,13 @@ require (
 	modernc.org/memory v1.12.1 // indirect
 	modernc.org/sqlite v1.62.0 // indirect
 )
+
+replace (
+	github.com/greatacademy/pipego => ../..
+	github.com/greatacademy/pipego/dsp => ../../dsp
+	github.com/greatacademy/pipego/harness/pi/durable => ../../harness/pi/durable
+	github.com/greatacademy/pipego/harness/pi/embed => ../../harness/pi/embed
+	github.com/greatacademy/pipego/smartturn => ../../smartturn
+	github.com/greatacademy/pipego/transports/sip => ../../transports/sip
+	github.com/greatacademy/pipego/transports/webrtc => ../../transports/webrtc
+)
