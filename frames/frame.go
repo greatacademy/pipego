@@ -263,6 +263,15 @@ func NewTransportMessageUrgentFrame(message any) *TransportMessageUrgentFrame {
 
 func (*TransportMessageUrgentFrame) isSystemFrame() {}
 
+// OutputTransportMessageUrgentFrame is an alias for TransportMessageUrgentFrame
+// for callers following Pipecat's output-urgent naming convention.
+type OutputTransportMessageUrgentFrame = TransportMessageUrgentFrame
+
+// NewOutputTransportMessageUrgentFrame creates an OutputTransportMessageUrgentFrame.
+func NewOutputTransportMessageUrgentFrame(message any) *OutputTransportMessageUrgentFrame {
+	return NewTransportMessageUrgentFrame(message)
+}
+
 // InputDTMFFrame represents a DTMF keypad digit received from a caller.
 type InputDTMFFrame struct {
 	Base

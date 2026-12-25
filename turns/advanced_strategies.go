@@ -66,11 +66,23 @@ func (s *AlwaysMuteStrategy) Enabled() bool { return s.enabled.Load() }
 // ShouldMute returns s.Enabled().
 func (s *AlwaysMuteStrategy) ShouldMute(frames.Frame) bool { return s.enabled.Load() }
 
-// VADTurnStartStrategy explicitly enables VAD-based turn starts when combined with other start strategies.
-type VADTurnStartStrategy struct{}
+// VADTurnStartStrategy explicitly enables VAD-based turn starts when combined
+// with other start strategies. When OnlyWhenBotSilent is true, VAD starts a turn
+// only while the bot is silent, delegating barge-in while the bot is speaking to
+// companion strategies such as TranscriptionStartStrategy.
+type VADTurnStartStrategy struct {
+	OnlyWhenBotSilent bool
+}
 
 // NewVADTurnStartStrategy creates a VADTurnStartStrategy.
 func NewVADTurnStartStrategy() *VADTurnStartStrategy { return &VADTurnStartStrategy{} }
+
+// NewQuietVADTurnStartStrategy creates a VADTurnStartStrategy that starts turns
+// via VAD only while the bot is silent (preventing coughs or speaker echo from
+// interrupting bot playback when paired with TranscriptionStartStrategy).
+func NewQuietVADTurnStartStrategy() *VADTurnStartStrategy {
+	return &VADTurnStartStrategy{OnlyWhenBotSilent: true}
+}
 
 // ShouldStartTurn defers to TurnController's VAD speech onset check.
 func (*VADTurnStartStrategy) ShouldStartTurn(frames.Frame) (bool, bool) { return false, false }
@@ -79,10 +91,11 @@ func (*VADTurnStartStrategy) ShouldStartTurn(frames.Frame) (bool, bool) { return
 func (*VADTurnStartStrategy) Reset() {}
 
 // TranscriptionStartStrategy starts a user turn once an interim or final transcription
-// contains at least MinWords words.
+// contains at least MinWords words (using WordCounter if set, or the CJK-aware CountWords).
 type TranscriptionStartStrategy struct {
-	MinWords  int
-	Interrupt bool
+	MinWords    int
+	Interrupt   bool
+	WordCounter func(string) int
 }
 
 // NewTranscriptionStartStrategy creates a TranscriptionStartStrategy.
@@ -104,7 +117,7 @@ func (s *TranscriptionStartStrategy) ShouldStartTurn(frame frames.Frame) (bool, 
 	default:
 		return false, false
 	}
-	if (MinWordsStartStrategy{MinWords: s.MinWords}).Matches(text) {
+	if (MinWordsStartStrategy{MinWords: s.MinWords, WordCounter: s.WordCounter}).Matches(text) {
 		return true, s.Interrupt
 	}
 	return false, false
@@ -227,6 +240,15 @@ func (s *ExternalTurnStartStrategy) ShouldStartTurn(frame frames.Frame) (bool, b
 
 // Reset clears any pending external start flag.
 func (s *ExternalTurnStartStrategy) Reset() { s.pending.Store(false) }
+
+// ExternalUserTurnStartStrategy is a symmetric alias for ExternalTurnStartStrategy
+// pairing with ExternalUserTurnStopStrategy for push-to-talk workflows.
+type ExternalUserTurnStartStrategy = ExternalTurnStartStrategy
+
+// NewExternalUserTurnStartStrategy creates an ExternalUserTurnStartStrategy.
+func NewExternalUserTurnStartStrategy(interrupt bool) *ExternalUserTurnStartStrategy {
+	return NewExternalTurnStartStrategy(interrupt)
+}
 
 // ExternalUserTurnStopStrategy stops a user turn ONLY when ExternalTurnStopFrame arrives or Trigger() is called.
 type ExternalUserTurnStopStrategy struct {

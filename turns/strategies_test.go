@@ -43,6 +43,30 @@ func TestMinWordsStartStrategy(t *testing.T) {
 	if !s.Matches("hello brave world") {
 		t.Fatalf("3 words should match MinWords=3")
 	}
+
+	// CJK characters count individually so Chinese barge-in works without spaces.
+	cjk := turns.MinWordsStartStrategy{MinWords: 2}
+	if cjk.Matches("嗯") {
+		t.Fatalf("single CJK char should not match MinWords=2")
+	}
+	if !cjk.Matches("暂停一下") {
+		t.Fatalf("4 CJK chars should match MinWords=2")
+	}
+	if got := turns.CountWords("play 盗梦空间!"); got != 5 {
+		t.Fatalf("CountWords mixed EN+CJK: got %d, want 5", got)
+	}
+	if got := turns.CountWords("don't stop"); got != 2 {
+		t.Fatalf("CountWords contraction: got %d, want 2", got)
+	}
+
+	// Custom WordCounter override.
+	custom := turns.MinWordsStartStrategy{
+		MinWords:    2,
+		WordCounter: func(s string) int { return len(s) },
+	}
+	if !custom.Matches("hi") {
+		t.Fatalf("custom WordCounter should match")
+	}
 }
 
 // source: tests/test_user_idle_controller.py

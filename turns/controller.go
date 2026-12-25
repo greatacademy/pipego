@@ -110,6 +110,7 @@ type TurnController struct {
 	speculationGate    *SpeculationGate
 	allowInterruptions bool
 	userSpeaking       bool
+	botSpeaking        bool
 	eagerEmitted       bool
 }
 
@@ -127,7 +128,23 @@ func NewTurnController(vad *audio.VADController, opts ...ControllerOption) *Turn
 }
 
 func (tc *TurnController) handleFrame(ctx context.Context, frame frames.Frame, dir pipeline.Direction) error {
+	// Track bot speaking state regardless of direction because OutputTransport
+	// emits BotStartedSpeakingFrame / BotStoppedSpeakingFrame both upstream and downstream.
+	switch frame.(type) {
+	case *frames.BotStartedSpeakingFrame:
+		tc.mu.Lock()
+		tc.botSpeaking = true
+		tc.mu.Unlock()
+	case *frames.BotStoppedSpeakingFrame, *frames.InterruptionFrame:
+		tc.mu.Lock()
+		tc.botSpeaking = false
+		tc.mu.Unlock()
+	}
+
 	if dir != pipeline.Downstream {
+		for _, ms := range tc.muteStrategies {
+			_ = ms.ShouldMute(frame)
+		}
 		return tc.PushFrame(ctx, frame, dir)
 	}
 
@@ -238,6 +255,9 @@ func (tc *TurnController) beginTurn(ctx context.Context, interrupt bool) error {
 	tc.mu.Lock()
 	tc.userSpeaking = true
 	tc.eagerEmitted = false
+	if interrupt {
+		tc.botSpeaking = false
+	}
 	gate := tc.speculationGate
 	tc.mu.Unlock()
 
@@ -316,13 +336,14 @@ func (tc *TurnController) processAudio(ctx context.Context, f *frames.InputAudio
 	wasSpeaking := tc.userSpeaking
 	wasEager := tc.eagerEmitted
 	allowInterrupt := tc.allowInterruptions
+	botSpeaking := tc.botSpeaking
 	gate := tc.speculationGate
 	tc.mu.Unlock()
 
 	if state == audio.VADStateSpeaking {
 		if !wasSpeaking {
-			// If custom startStrategies exist and exclude VAD, let them gate; otherwise start on VAD.
-			if tc.vadStartAllowed() {
+			// If custom startStrategies exist and exclude VAD (or gate VAD while bot speaks), let them gate.
+			if tc.vadStartAllowed(botSpeaking) {
 				return tc.beginTurn(ctx, allowInterrupt)
 			}
 			return nil
@@ -380,13 +401,15 @@ func (tc *TurnController) processAudio(ctx context.Context, f *frames.InputAudio
 	return nil
 }
 
-func (tc *TurnController) vadStartAllowed() bool {
+func (tc *TurnController) vadStartAllowed(botSpeaking bool) bool {
 	if len(tc.startStrategies) == 0 {
 		return true
 	}
 	for _, st := range tc.startStrategies {
-		if _, isVAD := st.(*VADTurnStartStrategy); isVAD {
-			return true
+		if vadStart, isVAD := st.(*VADTurnStartStrategy); isVAD {
+			if !vadStart.OnlyWhenBotSilent || !botSpeaking {
+				return true
+			}
 		}
 	}
 	return false

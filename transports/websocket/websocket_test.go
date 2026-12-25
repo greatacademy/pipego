@@ -2,6 +2,7 @@ package websocket_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -95,5 +96,88 @@ func TestWebSocketTransportEndToEnd(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatalf("timed out waiting for echoed audio over websocket")
+	}
+}
+
+type customVoiceSerializer struct {
+	inputRate int
+}
+
+func (s customVoiceSerializer) Serialize(frame frames.Frame) ([]byte, bool, bool, error) {
+	switch f := frame.(type) {
+	case *frames.OutputTransportMessageUrgentFrame:
+		b, err := json.Marshal(f.Message)
+		return b, false, true, err
+	case *frames.OutputAudioRawFrame:
+		return f.Audio, true, true, nil
+	case *frames.TTSAudioRawFrame:
+		return f.Audio, true, true, nil
+	default:
+		return nil, false, false, nil
+	}
+}
+
+func (s customVoiceSerializer) Deserialize(payload []byte, binary bool) (frames.Frame, error) {
+	if binary {
+		cp := make([]byte, len(payload))
+		copy(cp, payload)
+		return frames.NewInputAudioRawFrame(cp, s.inputRate, 1), nil
+	}
+	var msg map[string]any
+	if err := json.Unmarshal(payload, &msg); err != nil {
+		return nil, err
+	}
+	return frames.NewTransportMessageFrame(msg), nil
+}
+
+func TestExternalConnCustomNonRTVISerializerAndUrgentFrame(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Simulate host reverse proxy accepting the WebSocket before handing *ws.Conn to Pipego.
+		conn, err := ws.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		tr := wstransport.NewTransport(conn, customVoiceSerializer{inputRate: 16000})
+		echo := pipeline.FuncProcessor("CustomVoice", func(ctx context.Context, bp *pipeline.BaseProcessor, f frames.Frame, dir pipeline.Direction) error {
+			if _, ok := f.(*frames.StartFrame); ok && dir == pipeline.Downstream {
+				_ = bp.PushFrame(ctx, frames.NewOutputTransportMessageUrgentFrame(map[string]any{"type": "ready", "sampleRate": 24000}), dir)
+			}
+			if af, ok := f.(*frames.InputAudioRawFrame); ok && dir == pipeline.Downstream {
+				return bp.PushFrame(ctx, frames.NewTTSAudioRawFrame(af.Audio, 24000, 1), dir)
+			}
+			return bp.PushFrame(ctx, f, dir)
+		})
+		p := pipeline.New(tr.Input(), echo, tr.Output())
+		_ = p.Run(r.Context(), nil)
+	}))
+	defer srv.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+	conn, _, err := ws.Dial(t.Context(), wsURL, nil)
+	if err != nil {
+		t.Fatalf("Dial: %v", err)
+	}
+	defer func() { _ = conn.Close(ws.StatusNormalClosure, "done") }()
+
+	// 1. Expect JSON ready urgent message first.
+	typ, data, err := conn.Read(t.Context())
+	if err != nil {
+		t.Fatalf("Read ready: %v", err)
+	}
+	if typ != ws.MessageText || !strings.Contains(string(data), `"type":"ready"`) {
+		t.Fatalf("unexpected ready message: typ=%v data=%s", typ, data)
+	}
+
+	// 2. Send raw binary PCM16 and expect raw binary PCM16 echoed back (non-RTVI).
+	pcm := []byte{10, 20, 30, 40, 50, 60}
+	if err := conn.Write(t.Context(), ws.MessageBinary, pcm); err != nil {
+		t.Fatalf("Write PCM: %v", err)
+	}
+	typ, got, err := conn.Read(t.Context())
+	if err != nil {
+		t.Fatalf("Read PCM: %v", err)
+	}
+	if typ != ws.MessageBinary || len(got) != len(pcm) {
+		t.Fatalf("unexpected PCM reply: typ=%v len=%d", typ, len(got))
 	}
 }

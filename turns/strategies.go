@@ -2,9 +2,9 @@ package turns
 
 import (
 	"context"
-	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/greatacademy/pipego/frames"
 	"github.com/greatacademy/pipego/pipeline"
@@ -65,18 +65,70 @@ func (s *FunctionCallMuteStrategy) ShouldMute(frame frames.Frame) bool {
 	return s.inFlight > 0
 }
 
-// MinWordsStartStrategy gates turn-start transcriptions until at least MinWords words appear.
-type MinWordsStartStrategy struct {
-	MinWords int
+// CountWords counts words in text with CJK awareness: each CJK ideograph or
+// kana/hangul/bopomofo character counts as one word, contiguous runs of other
+// letters/digits (allowing internal apostrophes such as "don't") count as one
+// word, and punctuation/whitespace are ignored.
+func CountWords(text string) int {
+	runes := []rune(text)
+	words := 0
+	inWord := false
+	for i, r := range runes {
+		if isCJKWordRune(r) {
+			if inWord {
+				words++
+				inWord = false
+			}
+			words++
+			continue
+		}
+		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+			inWord = true
+			continue
+		}
+		if (r == '\'' || r == '’') && inWord && i+1 < len(runes) {
+			next := runes[i+1]
+			if !isCJKWordRune(next) && (unicode.IsLetter(next) || unicode.IsNumber(next)) {
+				continue
+			}
+		}
+		if inWord {
+			words++
+			inWord = false
+		}
+	}
+	if inWord {
+		words++
+	}
+	return words
 }
 
-// Matches reports whether text contains at least MinWords whitespace-separated words.
+func isCJKWordRune(r rune) bool {
+	return unicode.Is(unicode.Han, r) ||
+		unicode.Is(unicode.Hiragana, r) ||
+		unicode.Is(unicode.Katakana, r) ||
+		unicode.Is(unicode.Hangul, r) ||
+		unicode.Is(unicode.Bopomofo, r)
+}
+
+// MinWordsStartStrategy gates turn-start transcriptions until at least MinWords words appear.
+// If WordCounter is nil, the CJK-aware CountWords function is used.
+type MinWordsStartStrategy struct {
+	MinWords    int
+	WordCounter func(string) int
+}
+
+// Matches reports whether text contains at least MinWords words.
 func (s MinWordsStartStrategy) Matches(text string) bool {
 	n := s.MinWords
 	if n <= 0 {
 		n = 1
 	}
-	return len(strings.Fields(text)) >= n
+	counter := s.WordCounter
+	if counter == nil {
+		counter = CountWords
+	}
+	return counter(text) >= n
 }
 
 // UserIdleController watches for periods where neither user nor bot is speaking

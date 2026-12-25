@@ -178,3 +178,114 @@ func TestExternalWakeClassifierLLMAndEmptyTurnStrategies(t *testing.T) {
 		t.Fatalf("expected empty turn callback once, got %d", emptyCount.Load())
 	}
 }
+
+func TestQuietVADWithCJKBargeInAndPushToTalk(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. QuietVADStart + CJK MinWords=2 barge-in:
+	//    - When bot is silent, VAD starts a turn immediately.
+	//    - When bot is speaking (notified upstream), VAD audio alone does NOT interrupt;
+	//      only a >=2-word (or >=2-CJK-char) transcription interrupts and starts a turn.
+	vad := audio.NewVADController(audio.EnergyVAD{Threshold: 0.02}, audio.VADParams{
+		Confidence: 0.5,
+		StartSecs:  0.02,
+		StopSecs:   0.04,
+		MinVolume:  0.01,
+	})
+	bargeIn := NewTranscriptionStartStrategy(2, true)
+	tc := NewTurnController(vad, WithStartStrategies(NewQuietVADTurnStartStrategy(), bargeIn))
+	h, err := pipeline.NewHarness(ctx, tc)
+	if err != nil {
+		t.Fatalf("NewHarness: %v", err)
+	}
+	defer func() { _ = h.Close() }()
+
+	// Bot starts speaking (upstream notification, as OutputTransport emits).
+	_ = tc.QueueFrame(ctx, frames.NewBotStartedSpeakingFrame(), pipeline.Upstream)
+	time.Sleep(15 * time.Millisecond)
+
+	// Loud cough / echo audio while bot is speaking -> must NOT start turn.
+	_ = h.Push(ctx, frames.NewInputAudioRawFrame(makePCMChunk(9000, 60, 16000), 16000, 1))
+	time.Sleep(20 * time.Millisecond)
+	for _, f := range h.Downstream() {
+		if _, ok := f.(*frames.UserStartedSpeakingFrame); ok {
+			t.Fatal("QuietVAD started a turn while bot was speaking")
+		}
+	}
+
+	// Single CJK filler char -> still below MinWords=2.
+	_ = h.Push(ctx, frames.NewInterimTranscriptionFrame("嗯", "u1", "zh"))
+	time.Sleep(15 * time.Millisecond)
+	for _, f := range h.Downstream() {
+		if _, ok := f.(*frames.UserStartedSpeakingFrame); ok {
+			t.Fatal("single CJK char triggered MinWords=2 barge-in")
+		}
+	}
+
+	// Two+ CJK chars without spaces -> triggers barge-in interruption + UserStartedSpeakingFrame!
+	_ = h.Push(ctx, frames.NewInterimTranscriptionFrame("暂停一下", "u1", "zh"))
+	time.Sleep(25 * time.Millisecond)
+	var gotInterrupt, gotUserStart bool
+	for _, f := range h.Downstream() {
+		if _, ok := f.(*frames.InterruptionFrame); ok {
+			gotInterrupt = true
+		}
+		if _, ok := f.(*frames.UserStartedSpeakingFrame); ok {
+			gotUserStart = true
+		}
+	}
+	if !gotInterrupt || !gotUserStart {
+		t.Fatalf("expected CJK barge-in interrupt=%v userStart=%v", gotInterrupt, gotUserStart)
+	}
+
+	// Complete the barge-in turn, then ensure VAD works again once bot is silent.
+	_ = h.Push(ctx, frames.NewInputAudioRawFrame(makePCMChunk(0, 80, 16000), 16000, 1))
+	time.Sleep(25 * time.Millisecond)
+	_ = h.Push(ctx, frames.NewInputAudioRawFrame(makePCMChunk(9000, 60, 16000), 16000, 1))
+	time.Sleep(25 * time.Millisecond)
+	starts := 0
+	for _, f := range h.Downstream() {
+		if _, ok := f.(*frames.UserStartedSpeakingFrame); ok {
+			starts++
+		}
+	}
+	if starts < 2 {
+		t.Fatalf("expected second turn to start via VAD when bot is silent, got %d starts", starts)
+	}
+
+	// 2. Push-to-Talk with paired ExternalUserTurnStartStrategy + ExternalUserTurnStopStrategy.
+	pttStart := NewExternalUserTurnStartStrategy(true)
+	pttStop := NewExternalUserTurnStopStrategy()
+	pttTC := NewTurnController(nil, WithStartStrategies(pttStart), WithStopStrategies(pttStop))
+	hPTT, err := pipeline.NewHarness(ctx, pttTC)
+	if err != nil {
+		t.Fatalf("NewHarness PTT: %v", err)
+	}
+	defer func() { _ = hPTT.Close() }()
+
+	// Audio alone never starts/stops in PTT mode.
+	_ = hPTT.Push(ctx, frames.NewInputAudioRawFrame(makePCMChunk(9000, 60, 16000), 16000, 1))
+	time.Sleep(15 * time.Millisecond)
+	for _, f := range hPTT.Downstream() {
+		if _, ok := f.(*frames.UserStartedSpeakingFrame); ok {
+			t.Fatal("audio started turn in PTT mode")
+		}
+	}
+
+	_ = hPTT.Push(ctx, NewExternalTurnStartFrame(true))
+	_ = hPTT.Push(ctx, NewExternalTurnStopFrame())
+	time.Sleep(25 * time.Millisecond)
+
+	var pttStarts, pttStops int
+	for _, f := range hPTT.Downstream() {
+		switch f.(type) {
+		case *frames.UserStartedSpeakingFrame:
+			pttStarts++
+		case *frames.UserStoppedSpeakingFrame:
+			pttStops++
+		}
+	}
+	if pttStarts != 1 || pttStops != 1 {
+		t.Fatalf("expected PTT 1 start & 1 stop, got starts=%d stops=%d", pttStarts, pttStops)
+	}
+}
