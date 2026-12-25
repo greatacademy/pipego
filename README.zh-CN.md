@@ -8,18 +8,18 @@
 
 ```bash
 # 核心框架 + 全部 11 家 AI 服务商 + WebSocket/Daily/MoQ/Local/Avatar 传输层 + harness/pi/rpc
-go get github.com/greatacademy/pipego@v0.2.0
+go get github.com/greatacademy/pipego@v0.3.0
 
 # 可选子模块（按需引入）
-go get github.com/greatacademy/pipego/transports/webrtc@v0.2.0
-go get github.com/greatacademy/pipego/transports/livekit@v0.2.0
-go get github.com/greatacademy/pipego/dsp@v0.2.0
-go get github.com/greatacademy/pipego/smartturn@v0.2.0
-go get github.com/greatacademy/pipego/harness/pi/embed@v0.2.0
-go get github.com/greatacademy/pipego/harness/pi/durable@v0.2.0
+go get github.com/greatacademy/pipego/transports/webrtc@v0.3.0
+go get github.com/greatacademy/pipego/transports/livekit@v0.3.0
+go get github.com/greatacademy/pipego/dsp@v0.3.0
+go get github.com/greatacademy/pipego/smartturn@v0.3.0
+go get github.com/greatacademy/pipego/harness/pi/embed@v0.3.0
+go get github.com/greatacademy/pipego/harness/pi/durable@v0.3.0
 
 # 安装 CLI 二进制（零 CGO，内置 Silero VAD WASM、SmartTurn v3.2 QDQ ONNX 与 Pi Harness）
-go install github.com/greatacademy/pipego/cmd/pipego@v0.2.0
+go install github.com/greatacademy/pipego/cmd/pipego@v0.3.0
 ```
 
 预构建跨平台 CLI 压缩包（`linux/amd64`、`linux/arm64`、`darwin/arm64`、`windows/amd64`）以及可选原生 Rust 动态库桥接（`pipego_smartturn`、`pipego_moq`、`pipego_daily`，覆盖 Linux、macOS Apple Silicon 与 Windows）均发布在 [GitHub Releases](https://github.com/greatacademy/pipego/releases)。

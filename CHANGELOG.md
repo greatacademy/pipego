@@ -5,6 +5,29 @@ All notable changes to Pipego will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.3.0] - 2026-12-25
+
+### Added
+- **5 New Cloud Speech Providers (Zero New Dependencies, Zero CGO)**:
+  - **Cartesia Realtime STT** (`providers/cartesia/stt.go`): WebSocket streaming STT (`ink-whisper` default; `ink-2` / `ink-preview` with `%20`-encoded `Keyterms` capped at 100 terms / 1200 chars), keepalive ping, auto-reconnect, and interim/final transcription frames.
+  - **ElevenLabs Realtime STT** (`providers/elevenlabs/stt.go`): WebSocket realtime STT (`scribe_v2_realtime`), supporting `Language`, `Keyterms`, `CommitStrategy` (`vad` / `manual` / `turn_prediction`), and `partial_transcript` / `committed_transcript` streaming.
+  - **Soniox Realtime TTS** (`providers/speechextra/soniox_realtime.go`): WebSocket realtime TTS (`tts-rt-v2`, default voice `Bryce`), supporting `Language`, `TextTransform`, `ExpressionAdapter`, sentence streaming, and per-stream `InterruptionFrame` cancellation.
+  - **Google Cloud STT v2** (`providers/google/stt.go`, `providers/google/auth.go`): Pure-stdlib RS256 Service Account JWT + OAuth2 token cache with lightweight HTTP/2 bidirectional gRPC streaming (`google.cloud.speech.v2.Speech/StreamingRecognize`), supporting `Location`, `Model` (`latest_long`), `Languages`, `PhraseSets` (resource names & inline boost phrases), and endless-streaming rotation.
+  - **Google Cloud TTS** (`providers/google/tts.go`): Chirp 3 HD & standard voices (e.g. `cmn-CN-Chirp3-HD-Aoede`) backed by `llm.BaseTTSService`, with Service Account auth, regional `Location`, `TextTransform`, and automatic 44-byte WAV header stripping.
+- **Realtime Streaming STT in `providers/speechextra`**:
+  - Added `NewSonioxRealtimeSTT` (`stt-rt-v5` WebSocket streaming with `LanguageHints`, `ContextTerms`, interim + final tokens, and `finalize` on `UserStoppedSpeakingFrame`).
+  - Added `NewSpeechmaticsRealtimeSTT` (`StartRecognition` WebSocket streaming with `AdditionalVocab`, `AddPartialTranscript`, and `AddTranscript`).
+- **Turn Control, CJK Barge-In & Custom WebSocket Ergonomics**:
+  - Added CJK-aware `turns.CountWords` (default for `MinWordsStartStrategy` and `TranscriptionStartStrategy`) plus optional `WordCounter func(string) int` hook.
+  - Added `VADTurnStartStrategy.OnlyWhenBotSilent` / `NewQuietVADTurnStartStrategy()` and bidirectional bot-speaking tracking in `TurnController` (enabling VAD when silent + N-word transcription barge-in while speaking).
+  - Added symmetric `ExternalUserTurnStartStrategy` alias pairing with `ExternalUserTurnStopStrategy` for push-to-talk, and `frames.OutputTransportMessageUrgentFrame` alias.
+
+### Changed
+- **Existing Cloud Speech Providers**:
+  - `providers/deepgram`: Added `STTConfig.Keyterms` (with `url.Values` encoding preserving `Language: "multi"`); refactored `TTSService` onto `llm.BaseTTSService` for `TextTransform`, sentence aggregation, and interruption cancellation.
+  - `providers/assemblyai`: Added `Model` (`speech_model`), `Language` (`language_code`), and `KeytermsPrompt` (`keyterms_prompt`) to `STTConfig`.
+  - `providers/cartesia` & `providers/elevenlabs`: Added `Language` to `TTSConfig`.
+
 ## [v0.2.0] - 2026-12-23
 
 ### Added
