@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/Pi-in-Go/PiG v0.9.5
-	github.com/greatacademy/pipego v0.2.0
+	github.com/greatacademy/pipego v0.3.0
 )
 
 require (
@@ -32,5 +32,3 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
-
-replace github.com/greatacademy/pipego => ../../..

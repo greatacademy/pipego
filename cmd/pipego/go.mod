@@ -4,13 +4,13 @@ go 1.27.5
 
 require (
 	github.com/Pi-in-Go/PiG v0.9.5
-	github.com/greatacademy/pipego v0.2.0
-	github.com/greatacademy/pipego/dsp v0.2.0
-	github.com/greatacademy/pipego/harness/pi/durable v0.2.0
-	github.com/greatacademy/pipego/harness/pi/embed v0.2.0
-	github.com/greatacademy/pipego/smartturn v0.2.0
-	github.com/greatacademy/pipego/transports/sip v0.2.0
-	github.com/greatacademy/pipego/transports/webrtc v0.2.0
+	github.com/greatacademy/pipego v0.3.0
+	github.com/greatacademy/pipego/dsp v0.3.0
+	github.com/greatacademy/pipego/harness/pi/durable v0.3.0
+	github.com/greatacademy/pipego/harness/pi/embed v0.3.0
+	github.com/greatacademy/pipego/smartturn v0.3.0
+	github.com/greatacademy/pipego/transports/sip v0.3.0
+	github.com/greatacademy/pipego/transports/webrtc v0.3.0
 	github.com/spf13/cobra v1.10.2
 	gopkg.in/yaml.v3 v3.0.1
 )
@@ -78,14 +78,4 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
 	modernc.org/sqlite v1.62.0 // indirect
-)
-
-replace (
-	github.com/greatacademy/pipego => ../..
-	github.com/greatacademy/pipego/dsp => ../../dsp
-	github.com/greatacademy/pipego/harness/pi/durable => ../../harness/pi/durable
-	github.com/greatacademy/pipego/harness/pi/embed => ../../harness/pi/embed
-	github.com/greatacademy/pipego/smartturn => ../../smartturn
-	github.com/greatacademy/pipego/transports/sip => ../../transports/sip
-	github.com/greatacademy/pipego/transports/webrtc => ../../transports/webrtc
 )
