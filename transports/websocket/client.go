@@ -21,6 +21,7 @@ type ClientConfig struct {
 	Serializer       FrameSerializer
 	ReconnectBackoff time.Duration
 	MaxBackoff       time.Duration
+	StopThreshold    time.Duration
 }
 
 // ClientTransport dials a remote WebSocket server and bridges it to Input/Output
@@ -44,7 +45,8 @@ type clientInputProcessor struct {
 
 type clientOutputProcessor struct {
 	*pipeline.BaseProcessor
-	tr *ClientTransport
+	tr     *ClientTransport
+	speech *botSpeechTracker
 }
 
 // NewClientTransport creates an outbound WebSocket ClientTransport.
@@ -66,7 +68,16 @@ func NewClientTransport(cfg ClientConfig) *ClientTransport {
 	ct.input.BaseProcessor = pipeline.NewBaseProcessor("WebSocketClientInput", ct.input.handleFrame)
 	ct.output = &clientOutputProcessor{tr: ct}
 	ct.output.BaseProcessor = pipeline.NewBaseProcessor("WebSocketClientOutput", ct.output.handleFrame)
+	ct.output.speech = newBotSpeechTracker(cfg.StopThreshold, func(ctx context.Context, f frames.Frame) {
+		_ = ct.output.PushFrame(ctx, f, pipeline.Upstream)
+		_ = ct.output.PushFrame(ctx, f, pipeline.Downstream)
+	})
 	return ct
+}
+
+// IsBotSpeaking reports whether outbound audio is currently considered playing on the remote peer.
+func (c *ClientTransport) IsBotSpeaking() bool {
+	return c.output.speech.isSpeaking()
 }
 
 // Input returns the inbound pipeline processor.
@@ -123,13 +134,26 @@ func (p *clientInputProcessor) handleFrame(ctx context.Context, frame frames.Fra
 	return p.PushFrame(ctx, frame, dir)
 }
 
+func (p *clientOutputProcessor) Stop(ctx context.Context) error {
+	p.speech.stopSpeaking(ctx, true)
+	return p.BaseProcessor.Stop(ctx)
+}
+
 func (p *clientOutputProcessor) handleFrame(ctx context.Context, frame frames.Frame, dir pipeline.Direction) error {
 	if dir == pipeline.Downstream {
+		switch frame.(type) {
+		case *frames.InterruptionFrame, *frames.EndFrame:
+			p.speech.stopSpeaking(ctx, false)
+			return p.PushFrame(ctx, frame, dir)
+		}
 		payload, isBin, ok, err := p.tr.serializer.Serialize(frame)
 		if err != nil {
 			return err
 		}
 		if ok {
+			if numBytes, sr, ch, isAudio := audioFrameMeta(frame); isAudio {
+				p.speech.onAudio(ctx, numBytes, sr, ch)
+			}
 			p.tr.mu.Lock()
 			conn := p.tr.conn
 			p.tr.mu.Unlock()
