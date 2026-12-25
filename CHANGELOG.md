@@ -5,6 +5,12 @@ All notable changes to Pipego will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.3.1] - 2026-12-25
+
+### Fixed
+- **WebSocket Bot-Speaking Lifecycle (`transports/websocket`)**: Both `Transport` and `ClientTransport` output processors now emit `BotStartedSpeakingFrame` and `BotStoppedSpeakingFrame` both upstream and downstream based on estimated client audio playback duration plus configurable `WithStopThreshold` (default `200ms`), and cancel immediately on `InterruptionFrame` / `EndFrame`. This ensures `TurnController`'s `OnlyWhenBotSilent` (QuietVAD), CJK barge-in, mute strategies, `UserIdleController`, and `RTVIObserver` work reliably over WebSocket transports including bursty HTTP TTS providers.
+- **SmartTurn x86_64 CI Parity Test (`smartturn`)**: Accounted for ONNX Runtime MLAS AVX2 `vpmaddubsw` 16-bit `u8s8` saturation drift on non-VNNI `amd64` CPUs while asserting identical `Complete` turn decisions and preserving strict `5e-3` tolerance on `arm64`.
+
 ## [v0.3.0] - 2026-12-25
 
 ### Added

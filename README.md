@@ -8,18 +8,18 @@ An open-source, high-concurrency, low-latency Go framework and runtime for real-
 
 ```bash
 # Core framework + all 11 AI providers + WebSocket/Daily/MoQ/Local/Avatar transports + harness/pi/rpc
-go get github.com/greatacademy/pipego@v0.3.0
+go get github.com/greatacademy/pipego@v0.3.1
 
 # Optional submodules (import only what you need)
-go get github.com/greatacademy/pipego/transports/webrtc@v0.3.0
-go get github.com/greatacademy/pipego/transports/livekit@v0.3.0
-go get github.com/greatacademy/pipego/dsp@v0.3.0
-go get github.com/greatacademy/pipego/smartturn@v0.3.0
-go get github.com/greatacademy/pipego/harness/pi/embed@v0.3.0
-go get github.com/greatacademy/pipego/harness/pi/durable@v0.3.0
+go get github.com/greatacademy/pipego/transports/webrtc@v0.3.1
+go get github.com/greatacademy/pipego/transports/livekit@v0.3.1
+go get github.com/greatacademy/pipego/dsp@v0.3.1
+go get github.com/greatacademy/pipego/smartturn@v0.3.1
+go get github.com/greatacademy/pipego/harness/pi/embed@v0.3.1
+go get github.com/greatacademy/pipego/harness/pi/durable@v0.3.1
 
 # Install the CLI binary (zero CGO, includes embedded Silero VAD WASM, SmartTurn v3.2 QDQ ONNX & Pi harness)
-go install github.com/greatacademy/pipego/cmd/pipego@v0.3.0
+go install github.com/greatacademy/pipego/cmd/pipego@v0.3.1
 ```
 
 Prebuilt CLI archives (`linux/amd64`, `linux/arm64`, `darwin/arm64`, `windows/amd64`) and optional native Rust acceleration/protocol bridges (`pipego_smartturn`, `pipego_moq`, `pipego_daily` for Linux, macOS Apple Silicon, and Windows) are published on [GitHub Releases](https://github.com/greatacademy/pipego/releases).
